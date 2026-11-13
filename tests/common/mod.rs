@@ -1,0 +1,127 @@
+//! Shared helpers for loading the .so.
+#![allow(dead_code)]
+
+use std::ffi::{CString, c_char, c_int, c_void};
+use std::os::unix::net::UnixListener;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use aurelia_steamworks_abi::{CallbackMsg, slots};
+use steamclient::ipc;
+
+pub const RTLD_NOW: c_int = 2;
+
+#[link(name = "dl")]
+unsafe extern "C" {
+    pub fn dlopen(path: *const c_char, flags: c_int) -> *mut c_void;
+    pub fn dlsym(handle: *mut c_void, name: *const c_char) -> *mut c_void;
+    pub fn dlerror() -> *const c_char;
+}
+
+/// Builds the cdylib with test hooks.
+pub fn build_so() -> PathBuf {
+    let target = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("load-so");
+    let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
+    let status = Command::new(cargo)
+        .args([
+            "build",
+            "--lib",
+            "--features",
+            "test-hooks",
+            "--manifest-path",
+        ])
+        .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml"))
+        .arg("--target-dir")
+        .arg(&target)
+        .status()
+        .unwrap();
+    assert!(status.success(), "cdylib build failed");
+    target.join("debug").join("libsteamclient.so")
+}
+
+pub struct Lib(pub *mut c_void);
+
+impl Lib {
+    pub fn open() -> Self {
+        let path = build_so();
+        let c = CString::new(path.to_str().unwrap()).unwrap();
+        let handle = unsafe { dlopen(c.as_ptr(), RTLD_NOW) };
+        if handle.is_null() {
+            let err = unsafe { std::ffi::CStr::from_ptr(dlerror()) };
+            panic!("dlopen failed: {err:?}");
+        }
+        Self(handle)
+    }
+
+    pub fn sym<T: Copy>(&self, name: &str) -> T {
+        let c = CString::new(name).unwrap();
+        let ptr = unsafe { dlsym(self.0, c.as_ptr()) };
+        assert!(!ptr.is_null(), "missing export {name}");
+        unsafe { std::mem::transmute_copy(&ptr) }
+    }
+}
+
+pub struct Object {
+    pub this: *mut c_void,
+    pub version: &'static str,
+}
+
+impl Object {
+    pub fn slot<T: Copy>(&self, method: &str) -> T {
+        let index = slots(self.version)
+            .unwrap()
+            .iter()
+            .position(|m| *m == method)
+            .unwrap();
+        let vtable = unsafe { *(self.this as *const *const *const c_void) };
+        let entry = unsafe { *vtable.add(index) };
+        unsafe { std::mem::transmute_copy(&entry) }
+    }
+}
+
+pub type CreateInterface = unsafe extern "C" fn(*const c_char, *mut c_int) -> *mut c_void;
+pub type BGetCallback = unsafe extern "C" fn(i32, *mut CallbackMsg) -> bool;
+pub type FreeLastCallback = unsafe extern "C" fn(i32);
+pub type GetApiCallResult =
+    unsafe extern "C" fn(i32, u64, *mut c_void, c_int, c_int, *mut bool) -> bool;
+pub type IsKnown = unsafe extern "C" fn(*const c_char) -> bool;
+pub type NotifyMissing = unsafe extern "C" fn(i32, *const c_char);
+pub type ReleaseTls = unsafe extern "C" fn(bool);
+pub type PostCallback = unsafe extern "C" fn(i32, c_int, *const u8, c_int) -> bool;
+pub type StartCall = unsafe extern "C" fn(i32) -> u64;
+pub type FinishCall = unsafe extern "C" fn(u64, c_int, *const u8, c_int, bool) -> bool;
+
+pub type CreatePipe = unsafe extern "C" fn(*mut c_void) -> i32;
+pub type ConnectUser = unsafe extern "C" fn(*mut c_void, i32) -> i32;
+pub type ReleasePipe = unsafe extern "C" fn(*mut c_void, i32) -> bool;
+pub type ReleaseUser = unsafe extern "C" fn(*mut c_void, i32, i32);
+pub type GetIface = unsafe extern "C" fn(*mut c_void, i32, i32, *const c_char) -> *mut c_void;
+pub type GetUtils = unsafe extern "C" fn(*mut c_void, i32, *const c_char) -> *mut c_void;
+pub type AnyCall = unsafe extern "C" fn(*mut c_void) -> u64;
+
+pub fn next(get: BGetCallback, pipe: i32) -> Option<CallbackMsg> {
+    let mut msg = std::mem::MaybeUninit::<CallbackMsg>::zeroed();
+    unsafe { get(pipe, msg.as_mut_ptr()) }.then(|| unsafe { msg.assume_init() })
+}
+
+/// Fake daemon answering every hello.
+pub fn fake_daemon(path: &Path, welcome_code: u8) {
+    let _ = std::fs::remove_file(path);
+    let listener = UnixListener::bind(path).unwrap();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { return };
+            std::thread::spawn(move || {
+                let Ok((ipc::frame::HELLO, _)) = ipc::read_frame(&mut stream) else {
+                    return;
+                };
+                let mut welcome = vec![welcome_code];
+                welcome.extend_from_slice(&7u64.to_le_bytes());
+                ipc::put_blob(&mut welcome, b"");
+                ipc::write_frame(&mut stream, ipc::frame::WELCOME, &welcome).unwrap();
+                // Hold until the client hangs up.
+                while ipc::read_frame(&mut stream).is_ok() {}
+            });
+        }
+    });
+}

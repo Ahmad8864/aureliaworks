@@ -4,6 +4,7 @@ mod client;
 pub mod exports;
 mod guard;
 mod iface;
+pub mod ipc;
 pub mod log;
 pub mod state;
 mod utils;

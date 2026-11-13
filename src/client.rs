@@ -6,19 +6,36 @@ use aurelia_steamworks_abi::{HSteamPipe, HSteamUser, Slot};
 
 use crate::guard::guard;
 use crate::iface::{self, Iface};
-use crate::log;
 use crate::state::state;
+use crate::{ipc, log};
 
 extern "C" fn create_steam_pipe(_this: *mut Iface) -> HSteamPipe {
     guard("CreateSteamPipe", 0, || state().create_pipe())
 }
 
 extern "C" fn release_steam_pipe(_this: *mut Iface, pipe: HSteamPipe) -> bool {
-    guard("BReleaseSteamPipe", false, || state().release_pipe(pipe))
+    guard("BReleaseSteamPipe", false, || {
+        let released = state().release_pipe(pipe);
+        // Last pipe ends the launch.
+        if released && state().pipe_count() == 0 {
+            ipc::disconnect();
+        }
+        released
+    })
 }
 
 extern "C" fn connect_to_global_user(_this: *mut Iface, pipe: HSteamPipe) -> HSteamUser {
-    guard("ConnectToGlobalUser", 0, || state().connect_user(pipe))
+    guard("ConnectToGlobalUser", 0, || {
+        if !state().has_pipe(pipe) {
+            return 0;
+        }
+        // No daemon session, no user.
+        if let Err(e) = ipc::ensure_connected() {
+            log::line(&format!("ConnectToGlobalUser failed: {e}"));
+            return 0;
+        }
+        state().connect_user(pipe)
+    })
 }
 
 extern "C" fn release_user(_this: *mut Iface, pipe: HSteamPipe, user: HSteamUser) {

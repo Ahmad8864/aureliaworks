@@ -1,112 +1,25 @@
 //! Loads the built .so like lsteamclient.
 
-use std::ffi::{CString, c_char, c_int, c_void};
-use std::path::PathBuf;
-use std::process::Command;
+mod common;
 
-use aurelia_steamworks_abi::{CallbackMsg, SteamApiCallCompleted, slots};
+use std::ffi::CString;
 
-const RTLD_NOW: c_int = 2;
-
-#[link(name = "dl")]
-unsafe extern "C" {
-    fn dlopen(path: *const c_char, flags: c_int) -> *mut c_void;
-    fn dlsym(handle: *mut c_void, name: *const c_char) -> *mut c_void;
-    fn dlerror() -> *const c_char;
-}
-
-/// Builds the cdylib with test hooks.
-fn build_so() -> PathBuf {
-    let target = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("load-so");
-    let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
-    let status = Command::new(cargo)
-        .args([
-            "build",
-            "--lib",
-            "--features",
-            "test-hooks",
-            "--manifest-path",
-        ])
-        .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml"))
-        .arg("--target-dir")
-        .arg(&target)
-        .status()
-        .unwrap();
-    assert!(status.success(), "cdylib build failed");
-    target.join("debug").join("libsteamclient.so")
-}
-
-struct Lib(*mut c_void);
-
-impl Lib {
-    fn open() -> Self {
-        let path = build_so();
-        let c = CString::new(path.to_str().unwrap()).unwrap();
-        let handle = unsafe { dlopen(c.as_ptr(), RTLD_NOW) };
-        if handle.is_null() {
-            let err = unsafe { std::ffi::CStr::from_ptr(dlerror()) };
-            panic!("dlopen failed: {err:?}");
-        }
-        Self(handle)
-    }
-
-    fn sym<T: Copy>(&self, name: &str) -> T {
-        let c = CString::new(name).unwrap();
-        let ptr = unsafe { dlsym(self.0, c.as_ptr()) };
-        assert!(!ptr.is_null(), "missing export {name}");
-        unsafe { std::mem::transmute_copy(&ptr) }
-    }
-}
-
-struct Object {
-    this: *mut c_void,
-    version: &'static str,
-}
-
-impl Object {
-    fn slot<T: Copy>(&self, method: &str) -> T {
-        let index = slots(self.version)
-            .unwrap()
-            .iter()
-            .position(|m| *m == method)
-            .unwrap();
-        let vtable = unsafe { *(self.this as *const *const *const c_void) };
-        let entry = unsafe { *vtable.add(index) };
-        unsafe { std::mem::transmute_copy(&entry) }
-    }
-}
-
-type CreateInterface = unsafe extern "C" fn(*const c_char, *mut c_int) -> *mut c_void;
-type BGetCallback = unsafe extern "C" fn(i32, *mut CallbackMsg) -> bool;
-type FreeLastCallback = unsafe extern "C" fn(i32);
-type GetApiCallResult =
-    unsafe extern "C" fn(i32, u64, *mut c_void, c_int, c_int, *mut bool) -> bool;
-type IsKnown = unsafe extern "C" fn(*const c_char) -> bool;
-type NotifyMissing = unsafe extern "C" fn(i32, *const c_char);
-type ReleaseTls = unsafe extern "C" fn(bool);
-type PostCallback = unsafe extern "C" fn(i32, c_int, *const u8, c_int) -> bool;
-type StartCall = unsafe extern "C" fn(i32) -> u64;
-type FinishCall = unsafe extern "C" fn(u64, c_int, *const u8, c_int, bool) -> bool;
-
-type CreatePipe = unsafe extern "C" fn(*mut c_void) -> i32;
-type ConnectUser = unsafe extern "C" fn(*mut c_void, i32) -> i32;
-type ReleasePipe = unsafe extern "C" fn(*mut c_void, i32) -> bool;
-type ReleaseUser = unsafe extern "C" fn(*mut c_void, i32, i32);
-type GetIface = unsafe extern "C" fn(*mut c_void, i32, i32, *const c_char) -> *mut c_void;
-type GetUtils = unsafe extern "C" fn(*mut c_void, i32, *const c_char) -> *mut c_void;
-type AnyCall = unsafe extern "C" fn(*mut c_void) -> u64;
-
-fn next(get: BGetCallback, pipe: i32) -> Option<CallbackMsg> {
-    let mut msg = std::mem::MaybeUninit::<CallbackMsg>::zeroed();
-    unsafe { get(pipe, msg.as_mut_ptr()) }.then(|| unsafe { msg.assume_init() })
-}
+use aurelia_steamworks_abi::SteamApiCallCompleted;
+use common::*;
+use steamclient::ipc;
 
 #[test]
 fn loaded_so_serves_pipes_users_and_callbacks() {
     let log = std::env::temp_dir().join(format!("aurelia-steamworks-{}.log", std::process::id()));
     let _ = std::fs::remove_file(&log);
-    // SAFETY: single-threaded before loading.
-    unsafe { std::env::set_var("AURELIA_STEAMWORKS_LOG", &log) };
+    let socket = std::env::temp_dir().join(format!("aurelia-sw-load-{}.sock", std::process::id()));
+    fake_daemon(&socket, ipc::welcome::OK);
+    // SAFETY: single test, set before loading.
+    unsafe {
+        std::env::set_var("AURELIA_STEAMWORKS_LOG", &log);
+        std::env::set_var(ipc::SOCKET_ENV, &socket);
+        std::env::set_var("SteamAppId", "480");
+    }
 
     let lib = Lib::open();
     let create: CreateInterface = lib.sym("CreateInterface");
@@ -215,5 +128,7 @@ fn loaded_so_serves_pipes_users_and_callbacks() {
         text.contains("game reports missing interface: SteamNothing001"),
         "{text}"
     );
+    assert!(text.contains("connected to daemon for app 480"), "{text}");
     let _ = std::fs::remove_file(&log);
+    let _ = std::fs::remove_file(&socket);
 }
