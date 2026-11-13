@@ -1,1 +1,9 @@
 //! Stand-in steamclient.so.
+
+mod client;
+pub mod exports;
+mod guard;
+mod iface;
+pub mod log;
+pub mod state;
+mod utils;

@@ -10,6 +10,9 @@ publish = false
 [dependencies]
 aurelia-steamworks-abi = { path = "abi" }
 
+[features]
+test-hooks = []
+
 [lib]
 name = "steamclient"
 crate-type = ["cdylib", "rlib"]
