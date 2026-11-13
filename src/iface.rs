@@ -81,8 +81,23 @@ struct Registry {
 
 static REGISTRY: LazyLock<Mutex<Registry>> = LazyLock::new(Mutex::default);
 
+/// Warning for unsupported networking interfaces.
+pub fn networking_warning(version: &str) -> Option<String> {
+    let networking =
+        version.starts_with("SteamNetworking") && !version.starts_with("SteamNetworkingUtils");
+    networking.then(|| {
+        format!(
+            "game created {version}: Steam networking (SDR and P2P) is not \
+             supported yet, so its multiplayer may not connect"
+        )
+    })
+}
+
 /// Object for version, or null.
 pub fn object(version: &str, pipe: HSteamPipe, user: HSteamUser) -> *mut c_void {
+    if let Some(warning) = networking_warning(version) {
+        log::once(&format!("networking:{version}"), &warning);
+    }
     let Some(version) = intern(version) else {
         log::once(
             &format!("missing:{version}"),
@@ -205,6 +220,27 @@ mod tests {
         assert_eq!(vtable_of(obj)[index], stubs::slot(index, Ret::SteamId));
         assert!(is_object(obj as usize));
         assert!(!is_object(obj as usize + 1));
+    }
+
+    #[test]
+    fn networking_interfaces_warn() {
+        for version in [
+            "SteamNetworking006",
+            "SteamNetworkingSockets012",
+            "SteamNetworkingMessages002",
+        ] {
+            let warning = networking_warning(version).expect(version);
+            assert!(warning.contains(version));
+            assert!(warning.contains("multiplayer may not connect"));
+        }
+        assert_eq!(networking_warning("SteamNetworkingUtils004"), None);
+        assert_eq!(networking_warning("SteamUser021"), None);
+    }
+
+    #[test]
+    fn networking_objects_still_served() {
+        let obj = object("SteamNetworking006", 6, 6);
+        assert!(!obj.is_null());
     }
 
     #[test]

@@ -8,7 +8,7 @@ Built as `libsteamclient.so`; Aurelia places it at `~/.steam/sdk64/steamclient.s
 
 ## Logging
 
-Set `AURELIA_STEAMWORKS_LOG=/path/to/file` to append the log to a file; otherwise it goes to stderr. Calls to interfaces that are not implemented yet are logged once each, so the log shows what a game needs.
+Set `AURELIA_STEAMWORKS_LOG=/path/to/file` to append the log to a file; otherwise it goes to stderr. Calls to interfaces that are not implemented yet are logged once each, so the log shows what a game needs. When a game creates `ISteamNetworking`, `ISteamNetworkingSockets` or `ISteamNetworkingMessages`, the log warns once that its multiplayer may not connect, since Steam Datagram Relay and P2P are not supported yet.
 
 ## What the skeleton does
 
