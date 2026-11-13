@@ -26,4 +26,4 @@ Nothing talks to the daemon yet; that comes with the daemon IPC work.
 
 ## Building for the Steam Runtime
 
-Games run inside Steam Runtime sniper (glibc 2.31). A release build on a newer host links `pthread_key_create@GLIBC_2.34` and friends and will not load there. `scripts/check-glibc.sh [so] [limit]` lists symbols newer than the limit. `scripts/build-sniper.sh` builds inside the sniper SDK container and runs the check.
+Built against the build host's glibc and aimed at current distributions only. Inside Steam Runtime containers this still loads, because pressure-vessel uses the host glibc when it is newer than the runtime's.
