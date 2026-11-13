@@ -64,8 +64,8 @@ fn loaded_so_serves_pipes_users_and_callbacks() {
         this: steam_user,
         version: "SteamUser021",
     };
-    let logged_on = unsafe { user_obj.slot::<AnyCall>("BLoggedOn")(steam_user) };
-    assert_eq!(logged_on, 0, "stubs fail closed");
+    let voice = unsafe { user_obj.slot::<AnyCall>("GetAvailableVoice")(steam_user) };
+    assert_eq!(voice, 0, "stubs fail closed");
     #[cfg(target_arch = "x86")]
     i386::check_struct_returns(&client, &user_obj, user, pipe);
 
@@ -118,12 +118,7 @@ fn loaded_so_serves_pipes_users_and_callbacks() {
 
     let text = std::fs::read_to_string(&log).unwrap();
     assert!(
-        text.contains("unimplemented: SteamUser021::BLoggedOn"),
-        "{text}"
-    );
-    #[cfg(target_arch = "x86")]
-    assert!(
-        text.contains("SteamUser021::GetSteamID (slot 2) returns an invalid CSteamID"),
+        text.contains("unimplemented: SteamUser021::GetAvailableVoice"),
         "{text}"
     );
     assert!(text.contains("missing interface: SteamUser999"), "{text}");
@@ -178,7 +173,7 @@ mod i386 {
         let (eax, left) = call_sret(get_id, id.as_mut_ptr(), user_obj.this);
         assert_eq!(eax, id.as_ptr() as u32);
         assert_eq!(left, 4, "callee pops sret pointer");
-        assert_eq!(id, [0; 8], "invalid CSteamID");
+        assert_eq!(id, 7u64.to_le_bytes(), "welcome SteamID");
 
         let friends_v = CString::new("SteamFriends017").unwrap();
         let friends = unsafe {

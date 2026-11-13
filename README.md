@@ -24,9 +24,20 @@ Set `AURELIA_STEAMWORKS_LOG=/path/to/file` to append the log to a file; otherwis
 
 Requests carry the app ID, pipe and user; replies and pushed messages (auth ticket verdicts) come back on the same connection. A lost connection fails every pending and later request; nothing is answered locally. The wire format is described in `src/ipc.rs` and matches Aurelia's `src/daemon/steamworks.rs`.
 
+## Licensing
+
+Ownership, DLC and app tickets come from the daemon, never from local files or guesses:
+
+- `ISteamUser`: `GetSteamID` (from the daemon's welcome), `BLoggedOn` (daemon status, cached 5 s), `RequestEncryptedAppTicket` / `GetEncryptedAppTicket` (Steam's encrypted ticket with the game's data; the call result is `EncryptedAppTicketResponse_t`).
+- `ISteamApps`: `BIsSubscribed` and `BIsSubscribedApp` are true only when the daemon returns a Steam ownership ticket for that app and account. `BIsDlcInstalled` additionally needs the DLC in the game's PICS DLC list with its depots installed (or none needed) and not disabled. `GetDLCCount` / `BGetDLCDataByIndex` list the PICS DLC with store names; `available` means the DLC has a store page. `GetCurrentGameLanguage`, `GetAppInstallDir` and `GetAppBuildId` come from Aurelia's appmanifest (language falls back to Aurelia's configured language).
+- `ISteamAppTicket::GetAppOwnershipTicketData` copies the Steam-signed ownership ticket and reports where the AppID, SteamID and signature sit.
+- `ISteamUtils`: `GetAppID`, `GetServerRealTime`, `GetIPCountry` (Steam's logon country), `IsOverlayEnabled` is always false.
+
+Answers are cached per daemon connection, so per-frame checks don't reach Steam. When the connection is lost the cache is dropped and every call fails closed (false, 0, empty string, `k_EResultNoConnection`).
+
 ## Tests
 
-`cargo test` runs the unit tests and `tests/load_so.rs`, which builds the cdylib with the `test-hooks` feature, loads it with `dlopen` the way `lsteamclient` does, creates a pipe and user through the `SteamClient020` vtable and receives a queued callback and a call result. The `test-hooks` feature adds `AureliaSteamworks_Test*` exports to queue callbacks; never ship a build with it.
+`cargo test` runs the unit tests, `tests/licensing.rs` (every licensing call against a scripted fake daemon: owned, not owned and after the daemon hangs up), and `tests/load_so.rs`, which builds the cdylib with the `test-hooks` feature, loads it with `dlopen` the way `lsteamclient` does, creates a pipe and user through the `SteamClient020` vtable and receives a queued callback and a call result. The `test-hooks` feature adds `AureliaSteamworks_Test*` exports to queue callbacks; never ship a build with it.
 
 ## 32-bit build (`sdk32`)
 

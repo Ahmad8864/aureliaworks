@@ -55,6 +55,19 @@ pub mod cmd {
     pub const OWNERSHIP_TICKET: u8 = 2;
     pub const CREATE_AUTH_TICKET: u8 = 3;
     pub const CANCEL_AUTH_TICKET: u8 = 4;
+    pub const ENCRYPTED_APP_TICKET: u8 = 5;
+    pub const DLC_LIST: u8 = 6;
+    pub const APP_INFO: u8 = 7;
+    pub const SESSION_INFO: u8 = 8;
+}
+
+/// Per-DLC flag bits.
+pub mod dlc_flag {
+    /// Has a store page.
+    pub const AVAILABLE: u8 = 1;
+    /// Depots on disk or none.
+    pub const CONTENT_READY: u8 = 2;
+    pub const DISABLED: u8 = 4;
 }
 
 /// Pushed message kinds.
@@ -253,6 +266,94 @@ impl AuthTicket {
     }
 }
 
+/// Encrypted app ticket answer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EncryptedTicket {
+    pub eresult: i32,
+    pub ticket: Vec<u8>,
+}
+
+impl EncryptedTicket {
+    pub fn parse(bytes: &[u8]) -> Option<Self> {
+        let mut f = Fields::new(bytes);
+        Some(Self {
+            eresult: f.u32()? as i32,
+            ticket: f.blob()?.to_vec(),
+        })
+    }
+}
+
+/// One DLC of the game.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Dlc {
+    pub app_id: u32,
+    pub flags: u8,
+    pub name: String,
+}
+
+impl Dlc {
+    pub fn parse_list(bytes: &[u8]) -> Option<Vec<Self>> {
+        let mut f = Fields::new(bytes);
+        let count = f.u32()?;
+        let mut out = Vec::new();
+        for _ in 0..count {
+            out.push(Self {
+                app_id: f.u32()?,
+                flags: f.u8()?,
+                name: String::from_utf8_lossy(f.blob()?).into_owned(),
+            });
+        }
+        Some(out)
+    }
+
+    pub fn available(&self) -> bool {
+        self.flags & dlc_flag::AVAILABLE != 0
+    }
+
+    /// Content present and not disabled.
+    pub fn usable(&self) -> bool {
+        self.flags & dlc_flag::CONTENT_READY != 0 && self.flags & dlc_flag::DISABLED == 0
+    }
+}
+
+/// Install facts of an app.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AppInfo {
+    pub build_id: u32,
+    /// Empty when not installed.
+    pub install_dir: String,
+    pub language: String,
+}
+
+impl AppInfo {
+    pub fn parse(bytes: &[u8]) -> Option<Self> {
+        let mut f = Fields::new(bytes);
+        let text = |b: &[u8]| String::from_utf8_lossy(b).into_owned();
+        Some(Self {
+            build_id: f.u32()?,
+            install_dir: text(f.blob()?),
+            language: text(f.blob()?),
+        })
+    }
+}
+
+/// Server time and logon country.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionInfo {
+    pub server_time: u32,
+    pub country: String,
+}
+
+impl SessionInfo {
+    pub fn parse(bytes: &[u8]) -> Option<Self> {
+        let mut f = Fields::new(bytes);
+        Some(Self {
+            server_time: f.u32()?,
+            country: String::from_utf8_lossy(f.blob()?).into_owned(),
+        })
+    }
+}
+
 type Done = Box<dyn FnOnce(Reply) + Send>;
 
 enum Waiter {
@@ -421,6 +522,7 @@ impl Daemon {
     /// Registers a waiter, sends the request.
     fn send(
         &self,
+        app_id: u32,
         pipe: HSteamPipe,
         user: HSteamUser,
         command: u8,
@@ -435,7 +537,7 @@ impl Daemon {
             }
             pending.insert(id, waiter);
         }
-        let payload = request_payload(id, self.app_id, pipe, user, command, body);
+        let payload = request_payload(id, app_id, pipe, user, command, body);
         let sent = write_frame(&mut *lock(&self.writer), frame::REQUEST, &payload);
         if sent.is_err()
             && let Some(waiter) = lock(&self.shared.pending).remove(&id)
@@ -447,9 +549,21 @@ impl Daemon {
 
     /// Blocking request with timeout.
     pub fn request(&self, pipe: HSteamPipe, user: HSteamUser, command: u8, body: &[u8]) -> Reply {
+        self.request_for(self.app_id, pipe, user, command, body)
+    }
+
+    /// Blocking request about another app.
+    pub fn request_for(
+        &self,
+        app_id: u32,
+        pipe: HSteamPipe,
+        user: HSteamUser,
+        command: u8,
+        body: &[u8],
+    ) -> Reply {
         let (tx, rx) = mpsc::channel();
         let id = self
-            .send(pipe, user, command, body, Waiter::Sync(tx))
+            .send(app_id, pipe, user, command, body, Waiter::Sync(tx))
             .map_err(|(e, _)| e)?;
         match rx.recv_timeout(REQUEST_TIMEOUT) {
             Ok(reply) => reply,
@@ -469,9 +583,8 @@ impl Daemon {
         body: &[u8],
         done: impl FnOnce(Reply) + Send + 'static,
     ) {
-        if let Err((e, waiter)) =
-            self.send(pipe, user, command, body, Waiter::Async(Box::new(done)))
-        {
+        let waiter = Waiter::Async(Box::new(done));
+        if let Err((e, waiter)) = self.send(self.app_id, pipe, user, command, body, waiter) {
             waiter.deliver(Err(e));
         }
     }

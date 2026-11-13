@@ -1,11 +1,12 @@
 //! `ISteamUtils` call-result methods.
 
-use std::ffi::c_void;
+use std::ffi::{c_char, c_void};
 
 use aurelia_steamworks_abi::{Slot, SteamApiCall};
 
 use crate::guard::guard;
-use crate::iface::Iface;
+use crate::iface::{Iface, pipe_user};
+use crate::licensing;
 use crate::state::{self, Fetch, state};
 
 fn pipe_of(this: *const Iface) -> i32 {
@@ -91,14 +92,42 @@ extern "C" fn get_api_call_result(
     })
 }
 
+extern "C" fn get_app_id(_this: *mut Iface) -> u32 {
+    guard("GetAppID", 0, licensing::app_id)
+}
+
+extern "C" fn get_server_real_time(this: *mut Iface) -> u32 {
+    guard("GetServerRealTime", 0, || {
+        let (pipe, user) = pipe_user(this);
+        licensing::server_time(pipe, user)
+    })
+}
+
+extern "C" fn get_ip_country(this: *mut Iface) -> *const c_char {
+    guard("GetIPCountry", c"".as_ptr(), || {
+        let (pipe, user) = pipe_user(this);
+        licensing::intern(&licensing::ip_country(pipe, user))
+    })
+}
+
+/// No overlay without Valve's client.
+extern "C" fn is_overlay_enabled(_this: *mut Iface) -> bool {
+    false
+}
+
 /// Implemented utils slot by name.
 pub fn method(name: &str) -> Option<Slot> {
-    match name {
-        "IsAPICallCompleted" => Some(is_api_call_completed as Slot),
-        "GetAPICallFailureReason" => Some(get_api_call_failure_reason as Slot),
-        "GetAPICallResult" => Some(get_api_call_result as Slot),
-        _ => None,
-    }
+    let slot = match name {
+        "IsAPICallCompleted" => is_api_call_completed as Slot,
+        "GetAPICallFailureReason" => get_api_call_failure_reason as Slot,
+        "GetAPICallResult" => get_api_call_result as Slot,
+        "GetAppID" => get_app_id as Slot,
+        "GetServerRealTime" => get_server_real_time as Slot,
+        "GetIPCountry" => get_ip_country as Slot,
+        "IsOverlayEnabled" => is_overlay_enabled as Slot,
+        _ => return None,
+    };
+    Some(slot)
 }
 
 #[cfg(test)]
