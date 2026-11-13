@@ -35,6 +35,12 @@ Ownership, DLC and app tickets come from the daemon, never from local files or g
 
 Answers are cached per daemon connection, so per-frame checks don't reach Steam. When the connection is lost the cache is dropped and every call fails closed (false, 0, empty string, `k_EResultNoConnection`).
 
+## Stats and achievements
+
+`ISteamUserStats` versions 003 to 013 read the user's stats, achievements and achievement names from Steam through the daemon (`ClientGetUserStats` with the game's schema). `RequestCurrentStats` posts `UserStatsReceived_t`; version 013, which has no `RequestCurrentStats`, fetches when the game gets the interface. `RequestUserStats` reads another user's stats as an API call. `GetStat` checks the stat type like Steam does.
+
+Writes (`SetStat`, `SetAchievement`, `ClearAchievement`, `StoreStats`) only work when the user turned them on with `aurelia config steamworks-client --stats-writes on`; otherwise they return false and nothing is sent. `StoreStats` sends the changed stats and achievement masks with `ClientStoreUserStats2`, then posts `UserStatsStored_t` and one `UserAchievementStored_t` per new unlock. Values Steam rejects are reverted. `ResetAllStats` always returns false so a game can't wipe the account. Global stats, achievement percentages and leaderboards are not implemented yet and fail closed.
+
 ## Tests
 
 `cargo test` runs the unit tests, `tests/licensing.rs` (every licensing call against a scripted fake daemon: owned, not owned and after the daemon hangs up), and `tests/load_so.rs`, which builds the cdylib with the `test-hooks` feature, loads it with `dlopen` the way `lsteamclient` does, creates a pipe and user through the `SteamClient020` vtable and receives a queued callback and a call result. The `test-hooks` feature adds `AureliaSteamworks_Test*` exports to queue callbacks; never ship a build with it.

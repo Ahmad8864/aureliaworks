@@ -59,6 +59,15 @@ pub mod cmd {
     pub const DLC_LIST: u8 = 6;
     pub const APP_INFO: u8 = 7;
     pub const SESSION_INFO: u8 = 8;
+    /// Stats range is 30-39.
+    pub const USER_STATS: u8 = 30;
+    pub const STORE_STATS: u8 = 31;
+}
+
+/// User stats flag bits.
+pub mod stats_flag {
+    /// Config allows stats writes.
+    pub const WRITES: u8 = 1;
 }
 
 /// Per-DLC flag bits.
@@ -350,6 +359,115 @@ impl SessionInfo {
         Some(Self {
             server_time: f.u32()?,
             country: String::from_utf8_lossy(f.blob()?).into_owned(),
+        })
+    }
+}
+
+/// One value stat.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StatEntry {
+    pub id: u32,
+    pub kind: u8,
+    /// Raw bits; floats as `f32`.
+    pub value: u32,
+    pub name: String,
+}
+
+/// One achievement and its state.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AchievementEntry {
+    pub block: u32,
+    pub bit: u8,
+    /// Zero while locked.
+    pub unlock_time: u32,
+    pub hidden: bool,
+    pub name: String,
+    pub display_name: String,
+    pub description: String,
+}
+
+/// A user's stats for the game.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StatsSnapshot {
+    pub eresult: i32,
+    pub crc: u32,
+    pub writes: bool,
+    pub stats: Vec<StatEntry>,
+    pub achievements: Vec<AchievementEntry>,
+}
+
+impl StatsSnapshot {
+    pub fn parse(bytes: &[u8]) -> Option<Self> {
+        let mut f = Fields::new(bytes);
+        let text = |b: &[u8]| String::from_utf8_lossy(b).into_owned();
+        let eresult = f.u32()? as i32;
+        let crc = f.u32()?;
+        let writes = f.u8()? & stats_flag::WRITES != 0;
+        let mut stats = Vec::new();
+        for _ in 0..f.u32()? {
+            stats.push(StatEntry {
+                id: f.u32()?,
+                kind: f.u8()?,
+                value: f.u32()?,
+                name: text(f.blob()?),
+            });
+        }
+        let mut achievements = Vec::new();
+        for _ in 0..f.u32()? {
+            achievements.push(AchievementEntry {
+                block: f.u32()?,
+                bit: f.u8()?,
+                unlock_time: f.u32()?,
+                hidden: f.u8()? != 0,
+                name: text(f.blob()?),
+                display_name: text(f.blob()?),
+                description: text(f.blob()?),
+            });
+        }
+        Some(Self {
+            eresult,
+            crc,
+            writes,
+            stats,
+            achievements,
+        })
+    }
+}
+
+/// Store request body.
+pub fn store_payload(crc: u32, reset: bool, changes: &[(u32, u32)]) -> Vec<u8> {
+    let mut out = crc.to_le_bytes().to_vec();
+    out.push(u8::from(reset));
+    let count = u32::try_from(changes.len()).unwrap_or(u32::MAX);
+    out.extend_from_slice(&count.to_le_bytes());
+    for (id, value) in changes.iter().take(count as usize) {
+        out.extend_from_slice(&id.to_le_bytes());
+        out.extend_from_slice(&value.to_le_bytes());
+    }
+    out
+}
+
+/// Steam's answer to a store.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoreReply {
+    pub eresult: i32,
+    pub crc: u32,
+    pub reverted: Vec<(u32, u32)>,
+}
+
+impl StoreReply {
+    pub fn parse(bytes: &[u8]) -> Option<Self> {
+        let mut f = Fields::new(bytes);
+        let eresult = f.u32()? as i32;
+        let crc = f.u32()?;
+        let mut reverted = Vec::new();
+        for _ in 0..f.u32()? {
+            reverted.push((f.u32()?, f.u32()?));
+        }
+        Some(Self {
+            eresult,
+            crc,
+            reverted,
         })
     }
 }
