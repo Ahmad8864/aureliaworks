@@ -1,0 +1,22 @@
+[package]
+name = "aurelia-steamworks"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88.0"
+license = "GPL-3.0-or-later"
+description = "Stand-in steamclient.so that answers Steamworks calls through the Aurelia daemon"
+publish = false
+
+[dependencies]
+aurelia-steamworks-abi = { path = "abi" }
+
+[lib]
+name = "steamclient"
+crate-type = ["cdylib", "rlib"]
+
+[profile.release]
+lto = true
+codegen-units = 1
+
+[workspace]
+members = ["abi"]

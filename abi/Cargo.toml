@@ -1,0 +1,8 @@
+[package]
+name = "aurelia-steamworks-abi"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88.0"
+license = "GPL-3.0-or-later"
+description = "Hand-written Steamworks C ABI types, layouts and slot orders"
+publish = false
