@@ -9,7 +9,7 @@ use aurelia_steamworks_abi::{
 };
 
 use crate::stubs::{self, STUB_SLOTS};
-use crate::{client, log, utils};
+use crate::{apps, client, log, user, utils};
 
 /// C++ object: vtable pointer first.
 #[repr(C)]
@@ -53,9 +53,24 @@ fn implemented(version: &str, method: &str) -> Option<Slot> {
         client::method(method)
     } else if version.starts_with("SteamUtils") {
         utils::method(method)
+    } else if version.starts_with("SteamUser") {
+        user::method(method)
+    } else if version.starts_with("STEAMAPPS_INTERFACE_VERSION") {
+        apps::method(method)
+    } else if version.starts_with("STEAMAPPTICKET_INTERFACE_VERSION") {
+        apps::ticket_method(method)
     } else {
         None
     }
+}
+
+/// Pipe and user of an object.
+pub fn pipe_user(this: *const Iface) -> (HSteamPipe, HSteamUser) {
+    if this.is_null() {
+        return (0, 0);
+    }
+    // SAFETY: always our own object.
+    unsafe { ((*this).pipe, (*this).user) }
 }
 
 fn build_vtable(version: &str) -> Box<[Slot]> {
@@ -211,11 +226,12 @@ mod tests {
 
     #[test]
     fn steam_id_methods_get_typed_stubs() {
-        let obj = object("SteamUser021", 5, 5);
-        let index = slots("SteamUser021")
+        let version = "STEAMAPPS_INTERFACE_VERSION008";
+        let obj = object(version, 5, 5);
+        let index = slots(version)
             .unwrap()
             .iter()
-            .position(|m| *m == "GetSteamID")
+            .position(|m| *m == "GetAppOwner")
             .unwrap();
         assert_eq!(vtable_of(obj)[index], stubs::slot(index, Ret::SteamId));
         assert!(is_object(obj as usize));
