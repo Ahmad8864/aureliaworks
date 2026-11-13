@@ -20,5 +20,9 @@ Every declaration in the `aurelia-steamworks-abi` crate (`abi/src/lib.rs`) is wr
 | Ownership ticket layout: u32 body length at 0, SteamID at 8, AppID at 16, 128-byte signature after the body; `GetAppOwnershipTicketData` reports those offsets | Aurelia `src/steam_client/ticket_cache.rs` (verifies Steam's RSA signature over the body) |
 | `EResult` values 1 (OK), 2 (Fail), 3 (NoConnection) | gbe_fork `sdk/steam/steamclientpublic.h` |
 | `ISteamUtils` `IsAPICallCompleted`, `GetAPICallFailureReason`, `GetAPICallResult` parameters, and `ESteamAPICallFailure` values | gbe_fork `sdk/steam/isteamutils<NNN>.h` |
+| `GetAuthSessionTicketResponse_t`: callback ID 163, 8 bytes (`HAuthTicket` at 0, `EResult` at 4); `GetTicketForWebApiResponse_t`: callback ID 168, 2572 bytes (`EResult` at 4, ticket length at 8, 2560-byte ticket buffer at 12); `ValidateAuthTicketResponse_t`: callback ID 143, 20 bytes (`EAuthSessionResponse` at 8, owner `CSteamID` at 12); `HAuthTicket` 4 bytes, invalid value 0; all identical on i386 and x86_64 | A C++ probe compiled against gbe_fork `sdk/steam` headers with `g++` and `g++ -m32` (printed `sizeof`/`offsetof`) |
+| Parameters of `GetAuthSessionTicket` (buffer, capacity, written length; `SteamUser022` and later add a remote identity pointer), `GetAuthTicketForWebApi` (identity C string, `SteamUser023`), `CancelAuthTicket` (handle) | gbe_fork `sdk/steam/isteamuser*.h`, compared with grep |
+| `EAuthSessionResponse` 0 is OK | gbe_fork `sdk/steam/steamclientpublic.h` |
+| Verdicts on our own tickets (`ClientTicketAuthComplete`) carry the validating SteamID, owner and response | node-steam-user `components/appauth.js` (`authTicketStatus`) |
 
 When adding an interface, add a row here.
