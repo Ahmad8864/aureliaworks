@@ -7,4 +7,5 @@ mod iface;
 pub mod ipc;
 pub mod log;
 pub mod state;
+mod stubs;
 mod utils;

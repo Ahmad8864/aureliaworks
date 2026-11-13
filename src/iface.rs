@@ -1,12 +1,15 @@
 //! Interface objects and their vtables.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ffi::{CStr, c_char, c_void};
 use std::sync::{LazyLock, Mutex};
 
-use aurelia_steamworks_abi::{HSteamPipe, HSteamUser, KNOWN_INTERFACES, Slot, VTABLES, slots};
+use aurelia_steamworks_abi::{
+    HSteamPipe, HSteamUser, KNOWN_INTERFACES, Ret, Slot, VTABLES, return_kind, slots,
+};
 
-use crate::{client, guard::guard, log, utils};
+use crate::stubs::{self, STUB_SLOTS};
+use crate::{client, log, utils};
 
 /// C++ object: vtable pointer first.
 #[repr(C)]
@@ -17,70 +20,13 @@ pub struct Iface {
     pub user: HSteamUser,
 }
 
-type StubFn = extern "C" fn(*const Iface) -> u64;
-
-/// Slots for tableless known interfaces.
-pub const STUB_SLOTS: usize = 256;
-
-extern "C" fn stub<const N: usize>(this: *const Iface) -> u64 {
-    guard("stub", 0, || {
-        report_stub(this, N);
-        0
-    })
-}
-
-macro_rules! stub_row {
-    ($r:literal) => {
-        [
-            stub::<{ $r * 16 }>,
-            stub::<{ $r * 16 + 1 }>,
-            stub::<{ $r * 16 + 2 }>,
-            stub::<{ $r * 16 + 3 }>,
-            stub::<{ $r * 16 + 4 }>,
-            stub::<{ $r * 16 + 5 }>,
-            stub::<{ $r * 16 + 6 }>,
-            stub::<{ $r * 16 + 7 }>,
-            stub::<{ $r * 16 + 8 }>,
-            stub::<{ $r * 16 + 9 }>,
-            stub::<{ $r * 16 + 10 }>,
-            stub::<{ $r * 16 + 11 }>,
-            stub::<{ $r * 16 + 12 }>,
-            stub::<{ $r * 16 + 13 }>,
-            stub::<{ $r * 16 + 14 }>,
-            stub::<{ $r * 16 + 15 }>,
-        ]
-    };
-}
-
-const STUBS: [[StubFn; 16]; 16] = [
-    stub_row!(0),
-    stub_row!(1),
-    stub_row!(2),
-    stub_row!(3),
-    stub_row!(4),
-    stub_row!(5),
-    stub_row!(6),
-    stub_row!(7),
-    stub_row!(8),
-    stub_row!(9),
-    stub_row!(10),
-    stub_row!(11),
-    stub_row!(12),
-    stub_row!(13),
-    stub_row!(14),
-    stub_row!(15),
-];
-
-fn stub_slot(index: usize) -> Slot {
-    STUBS[index / 16][index % 16] as Slot
-}
-
 /// Method name of a slot.
 pub fn method_name(version: &str, index: usize) -> Option<&'static str> {
     slots(version).and_then(|s| s.get(index).copied())
 }
 
-fn report_stub(this: *const Iface, index: usize) {
+/// Logs an unimplemented call once.
+pub fn report_stub(this: *const Iface, index: usize, outcome: &str) {
     if this.is_null() {
         return;
     }
@@ -89,7 +35,7 @@ fn report_stub(this: *const Iface, index: usize) {
     let method = method_name(version, index).unwrap_or("?");
     log::once(
         &format!("stub:{version}:{index}"),
-        &format!("unimplemented: {version}::{method} (slot {index}) returns 0"),
+        &format!("unimplemented: {version}::{method} (slot {index}) {outcome}"),
     );
 }
 
@@ -117,9 +63,12 @@ fn build_vtable(version: &str) -> Box<[Slot]> {
         Some(names) => names
             .iter()
             .enumerate()
-            .map(|(i, name)| implemented(version, name).unwrap_or_else(|| stub_slot(i)))
+            .map(|(i, name)| {
+                implemented(version, name)
+                    .unwrap_or_else(|| stubs::slot(i, return_kind(version, name)))
+            })
             .collect(),
-        None => (0..STUB_SLOTS).map(stub_slot).collect(),
+        None => (0..STUB_SLOTS).map(|i| stubs::slot(i, Ret::Int)).collect(),
     }
 }
 
@@ -127,6 +76,7 @@ fn build_vtable(version: &str) -> Box<[Slot]> {
 struct Registry {
     vtables: HashMap<&'static str, usize>,
     objects: HashMap<(&'static str, HSteamPipe, HSteamUser), usize>,
+    addresses: HashSet<usize>,
 }
 
 static REGISTRY: LazyLock<Mutex<Registry>> = LazyLock::new(Mutex::default);
@@ -161,7 +111,15 @@ pub fn object(version: &str, pipe: HSteamPipe, user: HSteamUser) -> *mut c_void 
         user,
     }));
     reg.objects.insert((version, pipe, user), obj as usize);
+    reg.addresses.insert(obj as usize);
     obj.cast()
+}
+
+/// True for our interface objects.
+#[cfg(any(target_arch = "x86", test))]
+pub fn is_object(addr: usize) -> bool {
+    let reg = REGISTRY.lock().unwrap_or_else(|e| e.into_inner());
+    reg.addresses.contains(&addr)
 }
 
 /// Reads a C string, lossy.
@@ -193,17 +151,13 @@ pub(crate) fn vtable_of(obj: *mut c_void) -> &'static [Slot] {
 mod tests {
     use super::*;
 
+    type StubFn = extern "C" fn(*const Iface) -> u64;
+
     #[test]
     fn every_table_fits_the_stubs() {
         for (version, names) in VTABLES {
             assert!(names.len() <= STUB_SLOTS, "{version}");
         }
-    }
-
-    #[test]
-    fn stub_slots_are_distinct() {
-        let mut seen = std::collections::HashSet::new();
-        assert!((0..STUB_SLOTS).all(|i| seen.insert(stub_slot(i) as usize)));
     }
 
     #[test]
@@ -238,6 +192,19 @@ mod tests {
         assert_eq!(table.len(), STUB_SLOTS);
         let last: StubFn = unsafe { std::mem::transmute(table[STUB_SLOTS - 1]) };
         assert_eq!(last(obj.cast()), 0);
+    }
+
+    #[test]
+    fn steam_id_methods_get_typed_stubs() {
+        let obj = object("SteamUser021", 5, 5);
+        let index = slots("SteamUser021")
+            .unwrap()
+            .iter()
+            .position(|m| *m == "GetSteamID")
+            .unwrap();
+        assert_eq!(vtable_of(obj)[index], stubs::slot(index, Ret::SteamId));
+        assert!(is_object(obj as usize));
+        assert!(!is_object(obj as usize + 1));
     }
 
     #[test]

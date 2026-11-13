@@ -16,6 +16,31 @@ pub const IFACE_FAILED: i32 = 1;
 /// Generic vtable entry.
 pub type Slot = *const c_void;
 
+/// How a method returns its value.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ret {
+    /// Integer, pointer, bool or enum.
+    Int,
+    /// `float` or `double`, x87 on i386.
+    Float,
+    /// `CSteamID`; memory on i386.
+    SteamId,
+}
+
+/// Methods not returning integer registers.
+const NON_INT_RETURNS: &[(&str, &str, Ret)] = &[
+    ("SteamUser", "GetSteamID", Ret::SteamId),
+    ("STEAMAPPS_INTERFACE_VERSION", "GetAppOwner", Ret::SteamId),
+];
+
+/// Return class of a method.
+pub fn return_kind(version: &str, method: &str) -> Ret {
+    NON_INT_RETURNS
+        .iter()
+        .find(|(family, name, _)| *name == method && version.starts_with(family))
+        .map_or(Ret::Int, |(_, _, ret)| *ret)
+}
+
 /// `CallbackMsg_t`, 4-byte packed on Linux.
 #[repr(C, packed(4))]
 #[derive(Clone, Copy, Debug)]
@@ -1875,12 +1900,45 @@ mod tests {
     use std::mem::{offset_of, size_of};
 
     #[test]
+    #[cfg(target_pointer_width = "64")]
     fn callback_msg_matches_linux_layout() {
         assert_eq!(size_of::<CallbackMsg>(), 20);
         assert_eq!(offset_of!(CallbackMsg, user), 0);
         assert_eq!(offset_of!(CallbackMsg, callback), 4);
         assert_eq!(offset_of!(CallbackMsg, param), 8);
         assert_eq!(offset_of!(CallbackMsg, param_size), 16);
+    }
+
+    #[test]
+    #[cfg(target_pointer_width = "32")]
+    fn callback_msg_matches_i386_layout() {
+        assert_eq!(size_of::<CallbackMsg>(), 16);
+        assert_eq!(offset_of!(CallbackMsg, user), 0);
+        assert_eq!(offset_of!(CallbackMsg, callback), 4);
+        assert_eq!(offset_of!(CallbackMsg, param), 8);
+        assert_eq!(offset_of!(CallbackMsg, param_size), 12);
+    }
+
+    #[test]
+    fn steam_id_returns_are_classified() {
+        for (version, names) in VTABLES {
+            for name in *names {
+                let expected = match *name {
+                    "GetSteamID" if version.starts_with("SteamUser") => Ret::SteamId,
+                    "GetAppOwner" => Ret::SteamId,
+                    _ => Ret::Int,
+                };
+                assert_eq!(return_kind(version, name), expected, "{version}::{name}");
+            }
+        }
+        for (family, name, _) in NON_INT_RETURNS {
+            assert!(
+                VTABLES
+                    .iter()
+                    .any(|(v, s)| v.starts_with(family) && s.contains(name)),
+                "{family}::{name}"
+            );
+        }
     }
 
     #[test]

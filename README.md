@@ -28,6 +28,23 @@ Requests carry the app ID, pipe and user; replies and pushed messages (auth tick
 
 `cargo test` runs the unit tests and `tests/load_so.rs`, which builds the cdylib with the `test-hooks` feature, loads it with `dlopen` the way `lsteamclient` does, creates a pipe and user through the `SteamClient020` vtable and receives a queued callback and a call result. The `test-hooks` feature adds `AureliaSteamworks_Test*` exports to queue callbacks; never ship a build with it.
 
+## 32-bit build (`sdk32`)
+
+`cargo build --release --target i686-unknown-linux-gnu` builds the i386 library for `~/.steam/sdk32/steamclient.so`. It needs the `i686-unknown-linux-gnu` Rust target and 32-bit glibc (`lib32-glibc` on Arch). `cargo test --workspace --target i686-unknown-linux-gnu` runs every test as a 32-bit process, including `tests/load_so.rs` against the i386 library.
+
+Who loads it: 32-bit native Linux games, and Proton builds whose `lsteamclient` unix side is i386. Current Proton runs the unix side as x86_64 for 32-bit Windows games too (wow64), so those load `sdk64` and Proton converts callback layouts itself.
+
+i386 rules the library follows:
+
+- Methods use the Itanium C++ ABI on i386: cdecl with `this` as the first stack argument, so vtable functions are `extern "C"`. Linux has no thiscall.
+- Structs such as `CSteamID` are returned in memory: the caller passes a hidden pointer before `this`, and the callee pops it (`ret $4`) and returns it in `eax`. `GetSteamID` and `GetAppOwner` get stubs that zero the `CSteamID`.
+- Other unimplemented slots go through small assembly entries that check whether the first argument is one of our objects. If not and the second is, the call used a hidden struct pointer: the entry pops it and leaves the struct unwritten. This keeps the caller's stack intact on interfaces without a method table.
+- `float` and `double` come back on the x87 stack. Methods classified as floating point get stubs that push 0.0. Interfaces without a method table cannot be classified, so a float method there still returns through `eax`; none of the tabled interfaces return floats.
+- `CallbackMsg_t` is 16 bytes on i386 (4-byte packing, 4-byte pointer). `SteamAPICallCompleted_t` stays 16 bytes. Callback payloads use Linux packing on both architectures.
+- The library assumes callers keep the stack 16-byte aligned at calls, as the current i386 psABI requires.
+
+Aurelia's launcher has to place this file at `sdk32` the same way it places the 64-bit one at `sdk64`.
+
 ## Building for the Steam Runtime
 
 Built against the build host's glibc and aimed at current distributions only. Inside Steam Runtime containers this still loads, because pressure-vessel uses the host glibc when it is newer than the runtime's.

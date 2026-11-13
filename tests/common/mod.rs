@@ -19,6 +19,13 @@ unsafe extern "C" {
 }
 
 /// Builds the cdylib with test hooks.
+/// Target triple matching this test.
+pub const TRIPLE: &str = if cfg!(target_arch = "x86") {
+    "i686-unknown-linux-gnu"
+} else {
+    "x86_64-unknown-linux-gnu"
+};
+
 pub fn build_so() -> PathBuf {
     let target = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("load-so");
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
@@ -28,6 +35,8 @@ pub fn build_so() -> PathBuf {
             "--lib",
             "--features",
             "test-hooks",
+            "--target",
+            TRIPLE,
             "--manifest-path",
         ])
         .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml"))
@@ -36,7 +45,7 @@ pub fn build_so() -> PathBuf {
         .status()
         .unwrap();
     assert!(status.success(), "cdylib build failed");
-    target.join("debug").join("libsteamclient.so")
+    target.join(TRIPLE).join("debug").join("libsteamclient.so")
 }
 
 pub struct Lib(pub *mut c_void);

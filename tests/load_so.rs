@@ -66,6 +66,8 @@ fn loaded_so_serves_pipes_users_and_callbacks() {
     };
     let logged_on = unsafe { user_obj.slot::<AnyCall>("BLoggedOn")(steam_user) };
     assert_eq!(logged_on, 0, "stubs fail closed");
+    #[cfg(target_arch = "x86")]
+    i386::check_struct_returns(&client, &user_obj, user, pipe);
 
     assert!(next(get_cb, pipe).is_none());
     let payload = [1u8, 2, 3, 4];
@@ -119,6 +121,11 @@ fn loaded_so_serves_pipes_users_and_callbacks() {
         text.contains("unimplemented: SteamUser021::BLoggedOn"),
         "{text}"
     );
+    #[cfg(target_arch = "x86")]
+    assert!(
+        text.contains("SteamUser021::GetSteamID (slot 2) returns an invalid CSteamID"),
+        "{text}"
+    );
     assert!(text.contains("missing interface: SteamUser999"), "{text}");
     assert!(
         text.contains("missing interface: SteamNothing001"),
@@ -131,4 +138,58 @@ fn loaded_so_serves_pipes_users_and_callbacks() {
     assert!(text.contains("connected to daemon for app 480"), "{text}");
     let _ = std::fs::remove_file(&log);
     let _ = std::fs::remove_file(&socket);
+}
+
+/// i386 sret checks through the vtable.
+#[cfg(target_arch = "x86")]
+mod i386 {
+    use super::*;
+    use std::ffi::c_void;
+
+    /// Calls with sret; returns eax, leftover.
+    fn call_sret(f: *const c_void, out: *mut u8, this: *mut c_void) -> (u32, u32) {
+        let (eax, left): (u32, u32);
+        // SAFETY: cdecl method, sret first.
+        unsafe {
+            std::arch::asm!(
+                "mov edi, esp",
+                "sub esp, 8",
+                "push {this}",
+                "push {out}",
+                "call {f}",
+                "lea ecx, [edi - 8]",
+                "sub ecx, esp",
+                "mov esp, edi",
+                f = in(reg) f,
+                this = in(reg) this,
+                out = in(reg) out,
+                out("edi") _,
+                lateout("eax") eax,
+                lateout("ecx") left,
+                clobber_abi("C"),
+            );
+        }
+        (eax, left)
+    }
+
+    pub fn check_struct_returns(client: &Object, user_obj: &Object, user: i32, pipe: i32) {
+        let mut id = [0xaau8; 8];
+        let get_id: *const c_void = user_obj.slot("GetSteamID");
+        let (eax, left) = call_sret(get_id, id.as_mut_ptr(), user_obj.this);
+        assert_eq!(eax, id.as_ptr() as u32);
+        assert_eq!(left, 4, "callee pops sret pointer");
+        assert_eq!(id, [0; 8], "invalid CSteamID");
+
+        let friends_v = CString::new("SteamFriends017").unwrap();
+        let friends = unsafe {
+            client.slot::<GetIface>("GetISteamFriends")(client.this, user, pipe, friends_v.as_ptr())
+        };
+        assert!(!friends.is_null());
+        let vtable = unsafe { *(friends as *const *const *const c_void) };
+        let entry = unsafe { *vtable.add(12) };
+        let mut buf = [0x55u8; 8];
+        let (eax, left) = call_sret(entry, buf.as_mut_ptr(), friends);
+        assert_eq!(eax, buf.as_ptr() as u32);
+        assert_eq!(left, 4, "tableless stub pops sret");
+    }
 }
