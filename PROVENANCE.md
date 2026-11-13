@@ -20,5 +20,7 @@ Every declaration in the `aurelia-steamworks-abi` crate (`abi/src/lib.rs`) is wr
 | Ownership ticket layout: u32 body length at 0, SteamID at 8, AppID at 16, 128-byte signature after the body; `GetAppOwnershipTicketData` reports those offsets | Aurelia `src/steam_client/ticket_cache.rs` (verifies Steam's RSA signature over the body) |
 | `EResult` values 1 (OK), 2 (Fail), 3 (NoConnection) | gbe_fork `sdk/steam/steamclientpublic.h` |
 | `ISteamUtils` `IsAPICallCompleted`, `GetAPICallFailureReason`, `GetAPICallResult` parameters, and `ESteamAPICallFailure` values | gbe_fork `sdk/steam/isteamutils<NNN>.h` |
+| Method order for `STEAMREMOTESTORAGE_INTERFACE_VERSION001`–`016`, and the parameters of the file methods served (`FileWrite`, `FileRead`, `FileExists`, `FilePersisted`, `GetFileSize`, `GetFileTimestamp`, `FileDelete`, `FileForget`, `GetFileCount`, `GetFileNameAndSize`, `IsCloudEnabledForAccount`, `IsCloudEnabledForApp`, `SetCloudEnabledForApp`), identical in every version; no method returns a float or struct | gbe_fork `sdk/steam/isteamremotestorage<NNN>.h` (unnumbered header = `016` by its version define), names and parameter types only, extracted with a script and compared across all 16 headers |
+| 100 MiB per-file limit for Cloud writes | gbe_fork `sdk/steam/isteamremotestorage.h` (`k_unMaxCloudFileChunkSize`) |
 
 When adding an interface, add a row here.

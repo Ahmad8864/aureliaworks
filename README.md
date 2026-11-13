@@ -35,6 +35,16 @@ Ownership, DLC and app tickets come from the daemon, never from local files or g
 
 Answers are cached per daemon connection, so per-frame checks don't reach Steam. When the connection is lost the cache is dropped and every call fails closed (false, 0, empty string, `k_EResultNoConnection`).
 
+## Steam Cloud (`ISteamRemoteStorage`)
+
+The file methods work on the app's Cloud folder that the daemon names (`<Steam>/userdata/<account>/<app>/remote`), the same folder Aurelia's launch sync downloads into before the game starts and uploads from after it exits. Conflicts are left to that sync, which never overwrites a diverged file and reports it instead.
+
+- Reads (`FileRead`, `FileExists`, `GetFileSize`, `GetFileTimestamp`, `GetFileCount`, `GetFileNameAndSize`) always work while the daemon has a session.
+- Writes are off by default. `FileWrite` succeeds only after `aurelia config steamworks-client --cloud-write on`; it writes atomically and new files are uploaded by the after-exit sync.
+- `FileDelete` and `FileForget` are refused: a local delete would come back with the next download.
+- Asynchronous, streaming, quota, UGC and Workshop methods are still stubs.
+- Without the daemon every call fails (false, 0 or an empty name).
+
 ## Tests
 
 `cargo test` runs the unit tests, `tests/licensing.rs` (every licensing call against a scripted fake daemon: owned, not owned and after the daemon hangs up), and `tests/load_so.rs`, which builds the cdylib with the `test-hooks` feature, loads it with `dlopen` the way `lsteamclient` does, creates a pipe and user through the `SteamClient020` vtable and receives a queued callback and a call result. The `test-hooks` feature adds `AureliaSteamworks_Test*` exports to queue callbacks; never ship a build with it.
