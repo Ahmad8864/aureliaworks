@@ -5,7 +5,6 @@ mod common;
 use std::ffi::CString;
 
 use common::*;
-use steamclient::ipc;
 
 fn client(lib: &Lib) -> Object {
     let create: CreateInterface = lib.sym("CreateInterface");

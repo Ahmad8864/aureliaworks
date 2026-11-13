@@ -7,7 +7,7 @@ use aurelia_steamworks_abi::{HSteamPipe, HSteamUser, Slot};
 use crate::guard::guard;
 use crate::iface::{self, Iface};
 use crate::state::state;
-use crate::{ipc, log};
+use crate::{ipc, log, networking};
 
 extern "C" fn create_steam_pipe(_this: *mut Iface) -> HSteamPipe {
     guard("CreateSteamPipe", 0, || state().create_pipe())
@@ -59,6 +59,9 @@ extern "C" fn get_interface(
                 "refused {version}: user {user} not on pipe {pipe}"
             ));
             return std::ptr::null_mut();
+        }
+        if networking::serves(&version) {
+            return networking::object(&version, pipe);
         }
         iface::object(&version, pipe, user)
     })

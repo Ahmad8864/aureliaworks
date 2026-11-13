@@ -7,7 +7,6 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use aurelia_steamworks_abi::{CallbackMsg, slots};
-use steamclient::ipc;
 
 pub const RTLD_NOW: c_int = 2;
 
@@ -26,6 +25,13 @@ pub const TRIPLE: &str = if cfg!(target_arch = "x86") {
     "x86_64-unknown-linux-gnu"
 };
 
+/// Features matching this test build.
+const FEATURES: &str = if cfg!(feature = "networking") {
+    "test-hooks,networking"
+} else {
+    "test-hooks"
+};
+
 pub fn build_so() -> PathBuf {
     let target = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("load-so");
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
@@ -33,8 +39,9 @@ pub fn build_so() -> PathBuf {
         .args([
             "build",
             "--lib",
+            "--no-default-features",
             "--features",
-            "test-hooks",
+            FEATURES,
             "--target",
             TRIPLE,
             "--manifest-path",
@@ -133,4 +140,44 @@ pub fn fake_daemon(path: &Path, welcome_code: u8) {
             });
         }
     });
+}
+
+/// Daemon wire format, test copy.
+///
+/// Not the rlib: it embeds GNS.
+pub mod ipc {
+    use std::io::{Read, Write};
+
+    pub const SOCKET_ENV: &str = "AURELIA_DAEMON_SOCKET";
+
+    pub mod frame {
+        pub const HELLO: u8 = 0x21;
+        pub const WELCOME: u8 = 0x31;
+    }
+
+    pub mod welcome {
+        pub const OK: u8 = 0;
+        pub const NO_SESSION: u8 = 1;
+    }
+
+    pub fn put_blob(out: &mut Vec<u8>, bytes: &[u8]) {
+        out.extend_from_slice(&(bytes.len() as u32).to_le_bytes());
+        out.extend_from_slice(bytes);
+    }
+
+    pub fn write_frame(w: &mut impl Write, kind: u8, payload: &[u8]) -> std::io::Result<()> {
+        let mut buf = vec![kind];
+        buf.extend_from_slice(&(payload.len() as u32).to_be_bytes());
+        buf.extend_from_slice(payload);
+        w.write_all(&buf)
+    }
+
+    pub fn read_frame(r: &mut impl Read) -> std::io::Result<(u8, Vec<u8>)> {
+        let mut head = [0u8; 5];
+        r.read_exact(&mut head)?;
+        let len = u32::from_be_bytes([head[1], head[2], head[3], head[4]]);
+        let mut payload = vec![0u8; len as usize];
+        r.read_exact(&mut payload)?;
+        Ok((head[0], payload))
+    }
 }

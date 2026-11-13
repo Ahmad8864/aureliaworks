@@ -10,7 +10,14 @@ publish = false
 [dependencies]
 aurelia-steamworks-abi = { path = "abi" }
 
+[build-dependencies]
+cc = "1"
+cmake = "0.1"
+
 [features]
+# Embedded GameNetworkingSockets (x86_64 only).
+# Off: needs host protobuf and OpenSSL.
+networking = []
 test-hooks = []
 
 [lib]

@@ -6,7 +6,6 @@ use std::ffi::CString;
 
 use aurelia_steamworks_abi::SteamApiCallCompleted;
 use common::*;
-use steamclient::ipc;
 
 #[test]
 fn loaded_so_serves_pipes_users_and_callbacks() {
@@ -59,6 +58,21 @@ fn loaded_so_serves_pipes_users_and_callbacks() {
     let missing =
         unsafe { client.slot::<GetIface>("GetISteamUser")(this, user, pipe, missing_v.as_ptr()) };
     assert!(missing.is_null());
+
+    // Embedded GNS serves networking.
+    #[cfg(all(feature = "networking", target_arch = "x86_64"))]
+    for version in [
+        "SteamNetworkingSockets012",
+        "SteamNetworkingUtils004",
+        "SteamNetworkingMessages002",
+    ] {
+        let v = CString::new(version).unwrap();
+        let get = client.slot::<GetIface>("GetISteamGenericInterface");
+        assert!(
+            !unsafe { get(this, user, pipe, v.as_ptr()) }.is_null(),
+            "{version}"
+        );
+    }
 
     let user_obj = Object {
         this: steam_user,
@@ -136,6 +150,7 @@ fn loaded_so_serves_pipes_users_and_callbacks() {
         "{text}"
     );
     assert!(text.contains("connected to daemon for app 480"), "{text}");
+    assert!(!text.contains("SteamNetworkingSockets012"), "{text}");
     let _ = std::fs::remove_file(&log);
     let _ = std::fs::remove_file(&socket);
 }

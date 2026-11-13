@@ -16,5 +16,8 @@ Every declaration in the `aurelia-steamworks-abi` crate (`abi/src/lib.rs`) is wr
 | `GetSteamID` (`SteamUser*`) and `GetAppOwner` (`STEAMAPPS_INTERFACE_VERSION*`) return `CSteamID`; no other method of a tabled interface returns a struct or a float | gbe_fork `sdk/steam/isteamuser*.h`, `isteamapps*.h`, `isteamutils*.h`, `isteamclient*.h`, `isteamappticket.h` return types, searched with grep |
 | Proton picks `sdk32` only for an i386 unix side; x86_64 serves wow64 games | Proton `lsteamclient/unixlib.cpp` (`steamclient_init`, `STEAM_ARCH`) |
 | `ISteamUtils` `IsAPICallCompleted`, `GetAPICallFailureReason`, `GetAPICallResult` parameters, and `ESteamAPICallFailure` values | gbe_fork `sdk/steam/isteamutils<NNN>.h` |
+| Method order and parameters of `SteamNetworkingSockets012`, `SteamNetworkingUtils004`, `SteamNetworkingMessages002` | Not written by hand: the objects are Valve's GameNetworkingSockets (BSD-3, submodule `vendor/GameNetworkingSockets` at d534c19) compiled from its `include/steam/isteamnetworking*.h`, which Valve publishes as the same API |
+| Networking callback ids and layouts (`SteamNetConnectionStatusChangedCallback_t` 1221, `SteamNetAuthenticationStatus_t` 1222, `SteamRelayNetworkStatus_t` 1281, `SteamNetworkingMessagesSessionRequest_t` 1251, `SteamNetworkingMessagesSessionFailed_t` 1252) | `src/gns_shim.cpp` copies each struct with `sizeof(T)` and `T::k_iCallback` from the same GNS headers; no layout is restated in Rust |
+| `k_ESteamNetworkingAvailability_CannotTry` = -102 (used in a test) | GNS `include/steam/steamnetworkingtypes.h` |
 
 When adding an interface, add a row here.
