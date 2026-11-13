@@ -1,0 +1,598 @@
+//! Daemon connection for Steam answers.
+//!
+//! Frames: kind byte, u32 BE length.
+//! Fields inside are little-endian.
+
+use std::collections::{HashMap, VecDeque};
+use std::fmt;
+use std::io::{Read, Write};
+use std::os::unix::fs::{FileTypeExt, MetadataExt};
+use std::os::unix::net::UnixStream;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard, mpsc};
+use std::time::Duration;
+
+use aurelia_steamworks_abi::{API_CALL_INVALID, HSteamPipe, HSteamUser, SteamApiCall};
+
+use crate::log;
+use crate::state::state;
+
+/// Env var naming the daemon socket.
+pub const SOCKET_ENV: &str = "AURELIA_DAEMON_SOCKET";
+
+/// Must match the daemon.
+pub const PROTOCOL_VERSION: u32 = 1;
+
+/// Frame kinds.
+pub mod frame {
+    pub const HELLO: u8 = 0x21;
+    pub const REQUEST: u8 = 0x22;
+    pub const WELCOME: u8 = 0x31;
+    pub const RESPONSE: u8 = 0x32;
+    pub const PUSH: u8 = 0x33;
+}
+
+/// Welcome status codes.
+pub mod welcome {
+    pub const OK: u8 = 0;
+    pub const NO_SESSION: u8 = 1;
+    pub const REFUSED: u8 = 2;
+}
+
+/// Response status codes.
+pub mod status {
+    pub const OK: u8 = 0;
+    pub const FAILED: u8 = 1;
+    pub const NO_SESSION: u8 = 2;
+    pub const UNSUPPORTED: u8 = 3;
+    pub const MALFORMED: u8 = 4;
+}
+
+/// Request commands.
+pub mod cmd {
+    pub const STATUS: u8 = 1;
+    pub const OWNERSHIP_TICKET: u8 = 2;
+    pub const CREATE_AUTH_TICKET: u8 = 3;
+    pub const CANCEL_AUTH_TICKET: u8 = 4;
+}
+
+/// Pushed message kinds.
+pub mod push {
+    pub const TICKET_AUTH: u8 = 1;
+}
+
+/// Auth ticket kinds.
+pub mod ticket_kind {
+    pub const SESSION: u8 = 0;
+    pub const WEB_API: u8 = 1;
+}
+
+const MAX_FRAME: u32 = 16 * 1024 * 1024;
+const WELCOME_TIMEOUT: Duration = Duration::from_secs(10);
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+const MAX_PUSHES: usize = 64;
+
+/// Why a daemon answer is missing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Error {
+    Unreachable(String),
+    NoSession,
+    Refused(String),
+    Disconnected,
+    Timeout,
+    Failed(String),
+    Unsupported,
+    Malformed,
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Unreachable(why) => write!(f, "daemon unreachable: {why}"),
+            Self::NoSession => f.write_str("daemon has no Steam session"),
+            Self::Refused(why) => write!(f, "daemon refused: {why}"),
+            Self::Disconnected => f.write_str("daemon connection lost"),
+            Self::Timeout => f.write_str("daemon did not answer"),
+            Self::Failed(why) => write!(f, "Steam request failed: {why}"),
+            Self::Unsupported => f.write_str("daemon does not support this"),
+            Self::Malformed => f.write_str("malformed daemon message"),
+        }
+    }
+}
+
+pub type Reply = Result<Vec<u8>, Error>;
+
+/// Little-endian field reader.
+pub struct Fields<'a>(&'a [u8]);
+
+impl<'a> Fields<'a> {
+    pub fn new(bytes: &'a [u8]) -> Self {
+        Self(bytes)
+    }
+
+    fn take(&mut self, n: usize) -> Option<&'a [u8]> {
+        if self.0.len() < n {
+            return None;
+        }
+        let (head, tail) = self.0.split_at(n);
+        self.0 = tail;
+        Some(head)
+    }
+
+    pub fn u8(&mut self) -> Option<u8> {
+        self.take(1).map(|b| b[0])
+    }
+
+    pub fn u32(&mut self) -> Option<u32> {
+        Some(u32::from_le_bytes(self.take(4)?.try_into().ok()?))
+    }
+
+    pub fn u64(&mut self) -> Option<u64> {
+        Some(u64::from_le_bytes(self.take(8)?.try_into().ok()?))
+    }
+
+    /// u32 length, then bytes.
+    pub fn blob(&mut self) -> Option<&'a [u8]> {
+        let len = usize::try_from(self.u32()?).ok()?;
+        self.take(len)
+    }
+
+    pub fn rest(&mut self) -> &'a [u8] {
+        std::mem::take(&mut self.0)
+    }
+}
+
+/// Appends a length-prefixed blob.
+pub fn put_blob(out: &mut Vec<u8>, bytes: &[u8]) {
+    let len = u32::try_from(bytes.len()).unwrap_or(u32::MAX);
+    out.extend_from_slice(&len.to_le_bytes());
+    out.extend_from_slice(&bytes[..len as usize]);
+}
+
+pub fn hello_payload(app_id: u32, pid: u32) -> Vec<u8> {
+    let mut out = PROTOCOL_VERSION.to_le_bytes().to_vec();
+    out.extend_from_slice(&app_id.to_le_bytes());
+    out.extend_from_slice(&pid.to_le_bytes());
+    out
+}
+
+pub fn request_payload(
+    id: u32,
+    app_id: u32,
+    pipe: HSteamPipe,
+    user: HSteamUser,
+    command: u8,
+    body: &[u8],
+) -> Vec<u8> {
+    let mut out = id.to_le_bytes().to_vec();
+    out.extend_from_slice(&app_id.to_le_bytes());
+    out.extend_from_slice(&pipe.to_le_bytes());
+    out.extend_from_slice(&user.to_le_bytes());
+    out.push(command);
+    out.extend_from_slice(body);
+    out
+}
+
+pub fn write_frame(w: &mut impl Write, kind: u8, payload: &[u8]) -> std::io::Result<()> {
+    let len = u32::try_from(payload.len()).map_err(|_| std::io::ErrorKind::InvalidInput)?;
+    let mut buf = Vec::with_capacity(5 + payload.len());
+    buf.push(kind);
+    buf.extend_from_slice(&len.to_be_bytes());
+    buf.extend_from_slice(payload);
+    w.write_all(&buf)
+}
+
+pub fn read_frame(r: &mut impl Read) -> std::io::Result<(u8, Vec<u8>)> {
+    let mut head = [0u8; 5];
+    r.read_exact(&mut head)?;
+    let len = u32::from_be_bytes([head[1], head[2], head[3], head[4]]);
+    if len > MAX_FRAME {
+        return Err(std::io::ErrorKind::InvalidData.into());
+    }
+    let mut payload = vec![0u8; len as usize];
+    r.read_exact(&mut payload)?;
+    Ok((head[0], payload))
+}
+
+/// Daemon's verdict on a ticket.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TicketAuth {
+    pub handle: u32,
+    pub steam_id: u64,
+    pub owner_steam_id: u64,
+    pub game_id: u64,
+    pub crc: u32,
+    pub estate: u32,
+    pub response: u32,
+}
+
+/// Something the daemon pushed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Push {
+    TicketAuth(TicketAuth),
+    Unknown(u8),
+}
+
+impl Push {
+    pub fn parse(bytes: &[u8]) -> Option<Self> {
+        let mut f = Fields::new(bytes);
+        match f.u8()? {
+            push::TICKET_AUTH => Some(Self::TicketAuth(TicketAuth {
+                handle: f.u32()?,
+                steam_id: f.u64()?,
+                owner_steam_id: f.u64()?,
+                game_id: f.u64()?,
+                crc: f.u32()?,
+                estate: f.u32()?,
+                response: f.u32()?,
+            })),
+            other => Some(Self::Unknown(other)),
+        }
+    }
+}
+
+/// Ticket built by the daemon.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AuthTicket {
+    pub handle: u32,
+    pub crc: u32,
+    pub acknowledged: bool,
+    pub ticket: Vec<u8>,
+}
+
+impl AuthTicket {
+    pub fn parse(bytes: &[u8]) -> Option<Self> {
+        let mut f = Fields::new(bytes);
+        Some(Self {
+            handle: f.u32()?,
+            crc: f.u32()?,
+            acknowledged: f.u8()? != 0,
+            ticket: f.blob()?.to_vec(),
+        })
+    }
+}
+
+type Done = Box<dyn FnOnce(Reply) + Send>;
+
+enum Waiter {
+    Sync(mpsc::Sender<Reply>),
+    Async(Done),
+}
+
+impl Waiter {
+    fn deliver(self, reply: Reply) {
+        match self {
+            Self::Sync(tx) => {
+                let _ = tx.send(reply);
+            }
+            Self::Async(done) => done(reply),
+        }
+    }
+}
+
+#[derive(Default)]
+struct Shared {
+    pending: Mutex<HashMap<u32, Waiter>>,
+    alive: AtomicBool,
+    pushes: Mutex<VecDeque<Push>>,
+}
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Turns a response into a reply.
+fn decode_response(payload: &[u8]) -> Option<(u32, Reply)> {
+    let mut f = Fields::new(payload);
+    let id = f.u32()?;
+    let code = f.u8()?;
+    let body = f.rest();
+    let text = || String::from_utf8_lossy(body).into_owned();
+    let reply = match code {
+        status::OK => Ok(body.to_vec()),
+        status::NO_SESSION => Err(Error::NoSession),
+        status::UNSUPPORTED => Err(Error::Unsupported),
+        status::MALFORMED => Err(Error::Malformed),
+        _ => Err(Error::Failed(text())),
+    };
+    Some((id, reply))
+}
+
+fn read_loop(mut stream: UnixStream, shared: Arc<Shared>) {
+    while let Ok((kind, payload)) = read_frame(&mut stream) {
+        match kind {
+            frame::RESPONSE => {
+                let Some((id, reply)) = decode_response(&payload) else {
+                    continue;
+                };
+                let waiter = lock(&shared.pending).remove(&id);
+                if let Some(waiter) = waiter {
+                    waiter.deliver(reply);
+                }
+            }
+            frame::PUSH => {
+                if let Some(push) = Push::parse(&payload) {
+                    log::line(&format!("daemon push: {push:?}"));
+                    let mut pushes = lock(&shared.pushes);
+                    if pushes.len() == MAX_PUSHES {
+                        pushes.pop_front();
+                    }
+                    pushes.push_back(push);
+                }
+            }
+            _ => {}
+        }
+    }
+    // Fail everything still waiting.
+    let drained: Vec<Waiter> = {
+        let mut pending = lock(&shared.pending);
+        shared.alive.store(false, Ordering::SeqCst);
+        pending.drain().map(|(_, w)| w).collect()
+    };
+    log::line("daemon connection closed");
+    for waiter in drained {
+        waiter.deliver(Err(Error::Disconnected));
+    }
+}
+
+/// One live daemon connection.
+pub struct Daemon {
+    writer: Mutex<UnixStream>,
+    shared: Arc<Shared>,
+    next_id: AtomicU32,
+    app_id: u32,
+    steam_id: u64,
+}
+
+/// Our effective uid.
+fn own_uid() -> Option<u32> {
+    std::fs::metadata("/proc/self").ok().map(|m| m.uid())
+}
+
+impl Daemon {
+    /// Connects and says hello.
+    pub fn connect(path: &Path, app_id: u32) -> Result<Arc<Self>, Error> {
+        let unreachable =
+            |e: &dyn fmt::Display| Error::Unreachable(format!("{}: {e}", path.display()));
+        let meta = std::fs::symlink_metadata(path).map_err(|e| unreachable(&e))?;
+        if !meta.file_type().is_socket() || Some(meta.uid()) != own_uid() {
+            return Err(unreachable(&"not our socket"));
+        }
+        let mut stream = UnixStream::connect(path).map_err(|e| unreachable(&e))?;
+        let hello = hello_payload(app_id, std::process::id());
+        write_frame(&mut stream, frame::HELLO, &hello).map_err(|e| unreachable(&e))?;
+        stream
+            .set_read_timeout(Some(WELCOME_TIMEOUT))
+            .map_err(|e| unreachable(&e))?;
+        let (kind, payload) = read_frame(&mut stream).map_err(|_| Error::Timeout)?;
+        if kind != frame::WELCOME {
+            return Err(Error::Malformed);
+        }
+        let mut f = Fields::new(&payload);
+        let (code, steam_id) = f.u8().zip(f.u64()).ok_or(Error::Malformed)?;
+        let message = String::from_utf8_lossy(f.blob().unwrap_or_default()).into_owned();
+        match code {
+            welcome::OK => {}
+            welcome::NO_SESSION => return Err(Error::NoSession),
+            _ => return Err(Error::Refused(message)),
+        }
+        stream.set_read_timeout(None).map_err(|e| unreachable(&e))?;
+        let reader = stream.try_clone().map_err(|e| unreachable(&e))?;
+        let shared = Arc::new(Shared::default());
+        shared.alive.store(true, Ordering::SeqCst);
+        let reader_shared = Arc::clone(&shared);
+        std::thread::Builder::new()
+            .name("aurelia-ipc".into())
+            .spawn(move || read_loop(reader, reader_shared))
+            .map_err(|e| unreachable(&e))?;
+        Ok(Arc::new(Self {
+            writer: Mutex::new(stream),
+            shared,
+            next_id: AtomicU32::new(1),
+            app_id,
+            steam_id,
+        }))
+    }
+
+    pub fn app_id(&self) -> u32 {
+        self.app_id
+    }
+
+    /// SteamID from the welcome.
+    pub fn steam_id(&self) -> u64 {
+        self.steam_id
+    }
+
+    pub fn is_alive(&self) -> bool {
+        self.shared.alive.load(Ordering::SeqCst)
+    }
+
+    /// Hangs up; pending calls fail.
+    pub fn close(&self) {
+        let _ = lock(&self.writer).shutdown(std::net::Shutdown::Both);
+    }
+
+    /// Pushes received so far.
+    pub fn take_pushes(&self) -> Vec<Push> {
+        lock(&self.shared.pushes).drain(..).collect()
+    }
+
+    /// Registers a waiter, sends the request.
+    fn send(
+        &self,
+        pipe: HSteamPipe,
+        user: HSteamUser,
+        command: u8,
+        body: &[u8],
+        waiter: Waiter,
+    ) -> Result<u32, (Error, Waiter)> {
+        let id = self.next_id.fetch_add(1, Ordering::Relaxed);
+        {
+            let mut pending = lock(&self.shared.pending);
+            if !self.is_alive() {
+                return Err((Error::Disconnected, waiter));
+            }
+            pending.insert(id, waiter);
+        }
+        let payload = request_payload(id, self.app_id, pipe, user, command, body);
+        let sent = write_frame(&mut *lock(&self.writer), frame::REQUEST, &payload);
+        if sent.is_err()
+            && let Some(waiter) = lock(&self.shared.pending).remove(&id)
+        {
+            return Err((Error::Disconnected, waiter));
+        }
+        Ok(id)
+    }
+
+    /// Blocking request with timeout.
+    pub fn request(&self, pipe: HSteamPipe, user: HSteamUser, command: u8, body: &[u8]) -> Reply {
+        let (tx, rx) = mpsc::channel();
+        let id = self
+            .send(pipe, user, command, body, Waiter::Sync(tx))
+            .map_err(|(e, _)| e)?;
+        match rx.recv_timeout(REQUEST_TIMEOUT) {
+            Ok(reply) => reply,
+            Err(_) => {
+                lock(&self.shared.pending).remove(&id);
+                Err(Error::Timeout)
+            }
+        }
+    }
+
+    /// Reply runs `done` on the reader.
+    pub fn request_async(
+        &self,
+        pipe: HSteamPipe,
+        user: HSteamUser,
+        command: u8,
+        body: &[u8],
+        done: impl FnOnce(Reply) + Send + 'static,
+    ) {
+        if let Err((e, waiter)) =
+            self.send(pipe, user, command, body, Waiter::Async(Box::new(done)))
+        {
+            waiter.deliver(Err(e));
+        }
+    }
+}
+
+/// Socket path the daemon listens on.
+pub fn socket_path() -> PathBuf {
+    if let Some(path) = std::env::var_os(SOCKET_ENV).filter(|v| !v.is_empty()) {
+        return PathBuf::from(path);
+    }
+    let uid = own_uid().unwrap_or(0);
+    let name = format!("aurelia-{uid}.sock");
+    match std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from) {
+        Some(dir) if dir.is_absolute() => dir.join(name),
+        _ => std::env::temp_dir()
+            .join(format!("aurelia-{uid}"))
+            .join(name),
+    }
+}
+
+/// App id from env or file.
+pub fn app_id_from_env() -> Option<u32> {
+    let parse = |key: &str| std::env::var(key).ok()?.trim().parse::<u64>().ok();
+    let app = parse("SteamAppId")
+        .or_else(|| parse("SteamGameId").map(|game| game & 0xFF_FFFF))
+        .or_else(|| {
+            let text = std::fs::read_to_string("steam_appid.txt").ok()?;
+            text.trim().parse::<u64>().ok()
+        })?;
+    u32::try_from(app).ok().filter(|&a| a != 0)
+}
+
+static DAEMON: LazyLock<Mutex<Option<Arc<Daemon>>>> = LazyLock::new(Mutex::default);
+
+/// Live connection, else connect now.
+pub fn ensure_connected() -> Result<Arc<Daemon>, Error> {
+    let mut slot = lock(&DAEMON);
+    if let Some(daemon) = slot.as_ref().filter(|d| d.is_alive()) {
+        return Ok(Arc::clone(daemon));
+    }
+    *slot = None;
+    let app_id = app_id_from_env().ok_or_else(|| Error::Refused("no SteamAppId".into()))?;
+    let daemon = Daemon::connect(&socket_path(), app_id)?;
+    log::line(&format!("connected to daemon for app {app_id}"));
+    *slot = Some(Arc::clone(&daemon));
+    Ok(daemon)
+}
+
+/// Drops the connection, ending the launch.
+pub fn disconnect() {
+    if let Some(daemon) = lock(&DAEMON).take() {
+        daemon.close();
+    }
+}
+
+/// Live connection; never connects.
+pub fn current() -> Option<Arc<Daemon>> {
+    lock(&DAEMON).as_ref().filter(|d| d.is_alive()).cloned()
+}
+
+/// Blocking request on the connection.
+pub fn request(pipe: HSteamPipe, user: HSteamUser, command: u8, body: &[u8]) -> Reply {
+    let daemon = current().ok_or(Error::Disconnected)?;
+    daemon.request(pipe, user, command, body)
+}
+
+/// Starts a daemon-answered SteamAPICall.
+///
+/// `build` makes the result struct.
+pub fn api_call(
+    pipe: HSteamPipe,
+    user: HSteamUser,
+    command: u8,
+    body: &[u8],
+    callback: i32,
+    build: impl FnOnce(&Reply) -> Vec<u8> + Send + 'static,
+) -> SteamApiCall {
+    let call = state().start_call(pipe);
+    if call == API_CALL_INVALID {
+        return call;
+    }
+    let done = move |reply: Reply| {
+        let data = build(&reply);
+        state().finish_call(call, callback, &data, reply.is_err());
+    };
+    match current() {
+        Some(daemon) => daemon.request_async(pipe, user, command, body, done),
+        None => done(Err(Error::Disconnected)),
+    }
+    call
+}
+
+/// Ownership ticket for the app.
+pub fn ownership_ticket(pipe: HSteamPipe, user: HSteamUser) -> Reply {
+    request(pipe, user, cmd::OWNERSHIP_TICKET, &[])
+}
+
+/// Session or web API ticket.
+pub fn create_auth_ticket(
+    pipe: HSteamPipe,
+    user: HSteamUser,
+    identity: Option<&str>,
+    web_api: bool,
+) -> Result<AuthTicket, Error> {
+    let kind = if web_api {
+        ticket_kind::WEB_API
+    } else {
+        ticket_kind::SESSION
+    };
+    let mut body = vec![kind];
+    put_blob(&mut body, identity.unwrap_or_default().as_bytes());
+    let reply = request(pipe, user, cmd::CREATE_AUTH_TICKET, &body)?;
+    AuthTicket::parse(&reply).ok_or(Error::Malformed)
+}
+
+/// False when unknown or failed.
+pub fn cancel_auth_ticket(pipe: HSteamPipe, user: HSteamUser, handle: u32) -> bool {
+    request(pipe, user, cmd::CANCEL_AUTH_TICKET, &handle.to_le_bytes())
+        .is_ok_and(|body| body.first() == Some(&1))
+}
+
+#[cfg(test)]
+#[path = "ipc_tests.rs"]
+mod tests;

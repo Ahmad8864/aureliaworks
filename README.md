@@ -18,7 +18,11 @@ Set `AURELIA_STEAMWORKS_LOG=/path/to/file` to append the log to a file; otherwis
 - Unknown versions return null and log `missing interface: <version>`.
 - Callbacks are queued per pipe and stay valid until `Steam_FreeLastCallback`. Finished API calls queue `SteamAPICallCompleted_t` (703) and are read with `Steam_GetAPICallResult` or `ISteamUtils::GetAPICallResult`, so both `SteamAPI_RunCallbacks` and manual dispatch work.
 
-Nothing talks to the daemon yet; that comes with the daemon IPC work.
+## Daemon IPC
+
+`ConnectToGlobalUser` connects to the Aurelia daemon socket (`AURELIA_DAEMON_SOCKET`, else `$XDG_RUNTIME_DIR/aurelia-<uid>.sock`) and sends a hello with the app ID (`SteamAppId`, `SteamGameId` or `steam_appid.txt`) and pid. The daemon reports the game as playing and answers with the account's SteamID. If the daemon is unreachable, logged out or refuses the launch (another client is playing), `ConnectToGlobalUser` returns 0 and no interface is handed out. Releasing the last pipe hangs up, which clears the playing state.
+
+Requests carry the app ID, pipe and user; replies and pushed messages (auth ticket verdicts) come back on the same connection. A lost connection fails every pending and later request; nothing is answered locally. The wire format is described in `src/ipc.rs` and matches Aurelia's `src/daemon/steamworks.rs`.
 
 ## Tests
 
