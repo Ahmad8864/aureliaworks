@@ -77,6 +77,17 @@ Rich presence: `SetRichPresence` and `ClearRichPresence` keep the game's keys lo
 
 There is no overlay. `ActivateGameOverlayToWebPage`, `ActivateGameOverlayToStore` and the profile/achievement dialogs ask the daemon to open the page in a browser (http and https only; the daemon logs the URL when it cannot); other dialogs only log a hint. Avatars, invites and joining a friend's game are not implemented yet.
 
+## In-game purchases
+
+Steam shows the purchase prompt (`ISteamMicroTxn`, started by the game's server with `InitTxn`) in the overlay, which Aurelia does not have. The daemon receives the prompt instead, opens Steam's web checkout for the order in a browser (or logs the link), and the stand-in logs it too. After approving there, run `aurelia microtxn approve <order>` (or `deny`); the daemon tells the game, which then gets `MicroTxnAuthorizationResponse_t` (152) on every pipe with a user. `aurelia microtxn list` shows waiting orders. The game's server still has to finalize the order with Steam, which only succeeds if it was approved on the checkout page, so the CLI step cannot buy anything by itself.
+
+Games that cannot finish a purchase this way:
+
+- games that cancel an order when the authorization does not arrive within a short time (the web approval plus the CLI step takes longer than the overlay);
+- games that wait for `GameOverlayActivated_t` before or after the prompt (the overlay never activates);
+- games started while the daemon is offline (cached ownership only; no purchase prompts reach them);
+- purchases made outside `ISteamMicroTxn`, for example store pages the game opens itself (they open in the browser).
+
 ## Tests
 
 `cargo test` (add `--features networking` for the GNS tests) runs the unit tests, `tests/friends.rs` (roster, rich presence and overlay fallback against a scripted fake daemon), `tests/auth_tickets.rs` (session and web API tickets, verdicts, failures and cancels against a scripted fake daemon), `tests/licensing.rs` (every licensing call against a scripted fake daemon: owned, not owned and after the daemon hangs up), and `tests/load_so.rs`, which builds the cdylib with the `test-hooks` feature, loads it with `dlopen` the way `lsteamclient` does, creates a pipe and user through the `SteamClient020` vtable and receives a queued callback and a call result. The `test-hooks` feature adds `AureliaSteamworks_Test*` exports to queue callbacks; never ship a build with it.

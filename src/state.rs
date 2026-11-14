@@ -115,6 +115,18 @@ impl State {
             .is_some_and(|entry| entry.users.contains(&user))
     }
 
+    /// Pipes with a connected user.
+    pub fn user_pipes(&self) -> Vec<HSteamPipe> {
+        let mut pipes: Vec<HSteamPipe> = self
+            .pipes
+            .iter()
+            .filter(|(_, entry)| !entry.users.is_empty())
+            .map(|(pipe, _)| *pipe)
+            .collect();
+        pipes.sort_unstable();
+        pipes
+    }
+
     /// Queues a callback for the pipe.
     pub fn post_callback(&mut self, pipe: HSteamPipe, id: i32, data: &[u8]) -> bool {
         let Some(entry) = self.pipes.get_mut(&pipe) else {

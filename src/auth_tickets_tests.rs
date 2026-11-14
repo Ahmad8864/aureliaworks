@@ -120,7 +120,7 @@ fn verdicts_go_to_the_ticket_pipe() {
         handle: 7999,
         ..verdict
     };
-    deliver(vec![
+    deliver(&[
         Push::TicketAuth(stray),
         Push::TicketAuth(verdict),
         Push::Unknown(9),
@@ -138,7 +138,7 @@ fn verdicts_go_to_the_ticket_pipe() {
         response: 6,
         ..verdict
     };
-    deliver(vec![Push::TicketAuth(rejected)]);
+    deliver(&[Push::TicketAuth(rejected)]);
     assert!(take_callback(pipe).is_some());
     assert!(!tickets().contains_key(&7001));
 }
