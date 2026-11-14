@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use aurelia_steamworks_abi::{HSteamPipe, HSteamUser};
 
-use crate::ipc::{self, AppInfo, Daemon, Dlc, EncryptedTicket, Error, SessionInfo, cmd};
+use crate::ipc::{self, AppInfo, Daemon, Dlc, EncryptedTicket, Error, Languages, SessionInfo, cmd};
 use crate::log;
 
 /// Signature bytes after the body.
@@ -61,6 +61,7 @@ struct Cache {
     encrypted: Option<Vec<u8>>,
     /// App to owner SteamID.
     owners: HashMap<u32, u64>,
+    languages: Option<Languages>,
 }
 
 static CACHE: LazyLock<Mutex<Cache>> = LazyLock::new(Mutex::default);
@@ -276,6 +277,28 @@ pub fn server_time(pipe: HSteamPipe, user: HSteamUser) -> u32 {
 }
 
 /// Logon country, else empty.
+/// UI and game languages, cached.
+pub fn languages(pipe: HSteamPipe, user: HSteamUser) -> Option<Languages> {
+    let d = daemon()?;
+    if let Some(found) = &cache(&d).languages {
+        return Some(found.clone());
+    }
+    let reply = d.request(pipe, user, cmd::LANGUAGES, &[]);
+    let found = match reply.map(|b| Languages::parse(&b)) {
+        Ok(Some(found)) => found,
+        Ok(None) => {
+            note("languages", &Error::Malformed);
+            return None;
+        }
+        Err(e) => {
+            note("languages", &e);
+            return None;
+        }
+    };
+    cache(&d).languages = Some(found.clone());
+    Some(found)
+}
+
 pub fn ip_country(pipe: HSteamPipe, user: HSteamUser) -> String {
     session(pipe, user)
         .map(|(_, info)| info.country)

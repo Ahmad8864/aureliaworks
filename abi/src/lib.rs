@@ -25,6 +25,55 @@ pub enum Ret {
     Float,
     /// `CSteamID`; memory on i386.
     SteamId,
+    /// `const char *`; never NULL.
+    Str,
+}
+
+/// String returns per family, from headers.
+const STRING_RETURNS: &[(&str, &[&str])] = &[
+    (
+        "STEAMAPPS_INTERFACE_VERSION",
+        &[
+            "GetAvailableGameLanguages",
+            "GetCurrentGameLanguage",
+            "GetLaunchQueryParam",
+        ],
+    ),
+    (
+        "SteamFriends",
+        &[
+            "GetClanName",
+            "GetClanTag",
+            "GetFriendPersonaName",
+            "GetFriendPersonaNameHistory",
+            "GetFriendRegValue",
+            "GetFriendRichPresence",
+            "GetFriendRichPresenceKeyByIndex",
+            "GetFriendsGroupName",
+            "GetPersonaName",
+            "GetPlayerNickname",
+            "GetProfileItemPropertyString",
+        ],
+    ),
+    ("SteamMatchMaking", &["GetLobbyData", "GetLobbyMemberData"]),
+    (
+        "STEAMREMOTESTORAGE_INTERFACE_VERSION",
+        &["GetFileNameAndSize", "GetLocalFileChange"],
+    ),
+    (
+        "STEAMUSERSTATS_INTERFACE_VERSION",
+        &[
+            "GetAchievementDisplayAttribute",
+            "GetAchievementName",
+            "GetLeaderboardName",
+        ],
+    ),
+    ("SteamUtils", &["GetIPCountry", "GetSteamUILanguage"]),
+];
+
+/// Version without its number.
+pub fn family(version: &str) -> &str {
+    version.trim_end_matches(|c: char| c.is_ascii_digit())
 }
 
 /// Methods not returning integer registers.
@@ -45,10 +94,17 @@ const NON_INT_RETURNS: &[(&str, &str, Ret)] = &[
 
 /// Return class of a method.
 pub fn return_kind(version: &str, method: &str) -> Ret {
-    NON_INT_RETURNS
+    if let Some((_, _, ret)) = NON_INT_RETURNS
         .iter()
         .find(|(family, name, _)| *name == method && version.starts_with(family))
-        .map_or(Ret::Int, |(_, _, ret)| *ret)
+    {
+        return *ret;
+    }
+    let strings = STRING_RETURNS
+        .iter()
+        .find(|(f, _)| *f == family(version))
+        .is_some_and(|(_, names)| names.contains(&method));
+    if strings { Ret::Str } else { Ret::Int }
 }
 
 /// `CallbackMsg_t`, 4-byte packed on Linux.
@@ -5395,6 +5451,34 @@ mod tests {
     use std::mem::{offset_of, size_of};
 
     #[test]
+    fn string_returns_are_classified() {
+        assert_eq!(return_kind("SteamUtils009", "GetSteamUILanguage"), Ret::Str);
+        assert_eq!(
+            return_kind(
+                "STEAMAPPS_INTERFACE_VERSION008",
+                "GetAvailableGameLanguages"
+            ),
+            Ret::Str
+        );
+        assert_eq!(return_kind("SteamFriends017", "GetPersonaName"), Ret::Str);
+        assert_eq!(return_kind("SteamUtils009", "GetAppID"), Ret::Int);
+        assert_eq!(return_kind("SteamUser021", "GetSteamID"), Ret::SteamId);
+        assert_eq!(family("SteamMatchMaking009"), "SteamMatchMaking");
+    }
+
+    #[test]
+    fn string_tables_name_real_slots() {
+        for (fam, names) in STRING_RETURNS {
+            for name in *names {
+                let found = VTABLES
+                    .iter()
+                    .any(|(v, slots)| family(v) == *fam && slots.contains(name));
+                assert!(found, "{fam}::{name} in no table");
+            }
+        }
+    }
+
+    #[test]
     #[cfg(target_pointer_width = "64")]
     fn callback_msg_matches_linux_layout() {
         assert_eq!(size_of::<CallbackMsg>(), 20);
@@ -5439,7 +5523,11 @@ mod tests {
                     }
                     _ => Ret::Int,
                 };
-                assert_eq!(return_kind(version, name), expected, "{version}::{name}");
+                let got = return_kind(version, name);
+                // Strings: separate table.
+                if got != Ret::Str {
+                    assert_eq!(got, expected, "{version}::{name}");
+                }
             }
         }
         for (family, name, _) in NON_INT_RETURNS {

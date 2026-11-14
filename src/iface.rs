@@ -287,6 +287,31 @@ mod tests {
         assert!(!obj.is_null());
     }
 
+    /// Six zero args beyond `this`.
+    type AnyStrFn = extern "C" fn(*const c_void, u64, u64, u64, u64, u64, u64) -> *const c_char;
+
+    #[test]
+    fn string_slots_never_return_null() {
+        let mut checked = 0;
+        for (n, (version, names)) in VTABLES.iter().enumerate() {
+            let pipe = 1000 + n as i32;
+            let obj = object(version, pipe, pipe);
+            assert!(!obj.is_null(), "{version}");
+            let table = vtable_of(obj);
+            for (i, name) in names.iter().enumerate() {
+                if return_kind(version, name) != Ret::Str {
+                    continue;
+                }
+                // SAFETY: extra zero args are ignored.
+                let f: AnyStrFn = unsafe { std::mem::transmute(table[i]) };
+                let ptr = f(obj, 0, 0, 0, 0, 0, 0);
+                assert!(!ptr.is_null(), "{version}::{name} returned NULL");
+                checked += 1;
+            }
+        }
+        assert!(checked > 50, "{checked}");
+    }
+
     #[test]
     fn method_names_resolve() {
         assert_eq!(method_name("SteamClient023", 0), Some("CreateSteamPipe"));
