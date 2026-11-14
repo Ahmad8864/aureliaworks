@@ -126,3 +126,35 @@ fn transient_strings_stay_valid() {
     }
     assert_eq!(unsafe { std::ffi::CStr::from_ptr(first) }, c"hello");
 }
+
+#[test]
+fn persona_and_overlay_layouts() {
+    let p = persona_change(7, 0x4002);
+    assert_eq!(&p[..8], &7u64.to_le_bytes());
+    assert_eq!(&p[8..], &0x4002u32.to_le_bytes());
+    let o = overlay_activated(true, 480);
+    assert_eq!(o, [1, 0, 0, 0, 0xE0, 1, 0, 0, 0, 0, 0, 0]);
+    assert_eq!(overlay_activated(false, 480)[0], 0);
+}
+
+#[test]
+fn persona_push_posts_callback() {
+    let pipe = state().create_pipe();
+    state().connect_user(pipe);
+    note_target(pipe, 1);
+    let mut body = 9u64.to_le_bytes().to_vec();
+    body.extend_from_slice(&1u32.to_le_bytes());
+    on_push(push::PERSONA_CHANGE, &body);
+    on_push(push::PERSONA_CHANGE, &body[..4]);
+    let msg = state().next_callback(pipe).unwrap();
+    assert_eq!({ msg.callback }, PERSONA_CHANGE);
+    // SAFETY: queue keeps the buffer.
+    let data = unsafe { std::slice::from_raw_parts(msg.param, 12) };
+    assert_eq!(data, persona_change(9, 1));
+    state().free_last_callback(pipe);
+    assert!(state().next_callback(pipe).is_none());
+    // Rich presence needs a daemon.
+    on_push(push::RICH_PRESENCE, &body);
+    assert!(state().next_callback(pipe).is_none());
+    state().release_pipe(pipe);
+}
