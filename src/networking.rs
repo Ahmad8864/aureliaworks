@@ -47,6 +47,8 @@ mod imp {
         fn aurelia_gns_set_signaling(send: Signal) -> bool;
         fn aurelia_gns_received_signal(msg: *const c_void, len: i32) -> bool;
         fn aurelia_gns_configure(ice_enable: i32, stun: *const c_char) -> bool;
+        fn aurelia_gns_add_ca_cert(base64: *const c_char, err: *mut c_char, err_len: i32) -> i32;
+        fn aurelia_gns_require_signed_peers(on: bool);
     }
 
     type Signal = extern "C" fn(u64, *const c_void, i32);
@@ -97,6 +99,36 @@ mod imp {
         })
     }
 
+    /// Adds Steam CAs; strict when trusted.
+    pub fn trust_ca_certs(certs: &[String]) -> usize {
+        let mut trusted = 0;
+        for cert in certs {
+            let Ok(text) = std::ffi::CString::new(cert.as_str()) else {
+                continue;
+            };
+            let mut err = [0 as c_char; 256];
+            // SAFETY: NUL-terminated; buffer length matches.
+            let outcome = unsafe { aurelia_gns_add_ca_cert(text.as_ptr(), err.as_mut_ptr(), 256) };
+            if outcome == 2 {
+                trusted += 1;
+            } else {
+                // SAFETY: shim NUL-terminates the buffer.
+                let msg = unsafe { std::ffi::CStr::from_ptr(err.as_ptr()) };
+                log::line(&format!("CA cert not trusted: {}", msg.to_string_lossy()));
+            }
+        }
+        if trusted > 0 {
+            // SAFETY: plain flag set.
+            unsafe { aurelia_gns_require_signed_peers(true) };
+            log::line(&format!(
+                "{trusted} Steam CA certs trusted; peers need signed certs"
+            ));
+        } else if !certs.is_empty() {
+            log::line("no Steam CA trusted; unsigned peer certs still allowed");
+        }
+        trusted
+    }
+
     /// Applies ICE policy and STUN.
     pub fn configure(ice_enable: i32, stun: &str) -> bool {
         let stun = std::ffi::CString::new(stun).unwrap_or_default();
@@ -116,6 +148,7 @@ mod imp {
                 match reply.map(|b| ipc::NetworkConfig::parse(&b)) {
                     Ok(Some(config)) => {
                         configure(config.ice_enable, &config.stun);
+                        trust_ca_certs(&config.certs);
                         log::line(&format!(
                             "SDR config {}: ICE {}, STUN {:?}",
                             config.revision, config.ice_enable, config.stun
@@ -284,7 +317,9 @@ mod imp {
 }
 
 #[cfg(gns)]
-pub use imp::{configure, deliver, install_certificate, object, object_as, pump, start};
+pub use imp::{
+    configure, deliver, install_certificate, object, object_as, pump, start, trust_ca_certs,
+};
 
 /// Without GNS nothing is served.
 #[cfg(not(gns))]

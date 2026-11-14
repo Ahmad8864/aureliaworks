@@ -326,8 +326,23 @@ fn signaling_wire_format() {
         Some(NetworkConfig {
             revision: 1,
             ice_enable: 6,
-            stun: "s".into()
+            stun: "s".into(),
+            certs: Vec::new()
         })
+    );
+    // Daemon golden bytes with certs.
+    assert_eq!(
+        NetworkConfig::parse(&[
+            1, 0, 0, 0, 0, 0, 0, 0, 6, 0, 0, 0, 1, 0, 0, 0, b's', 1, 0, 0, 0, 1, 0, 0, 0, b'c'
+        ])
+        .map(|c| c.certs),
+        Some(vec!["c".to_string()])
+    );
+    assert_eq!(
+        NetworkConfig::parse(&[
+            1, 0, 0, 0, 0, 0, 0, 0, 6, 0, 0, 0, 1, 0, 0, 0, b's', 1, 0, 0, 0
+        ]),
+        None
     );
     assert_eq!(
         signal_payload(0x0102, &[0xAA]),

@@ -659,15 +659,28 @@ pub struct NetworkConfig {
     pub ice_enable: i32,
     /// Comma-separated STUN servers.
     pub stun: String,
+    /// Base64 CA certs from Steam.
+    pub certs: Vec<String>,
 }
 
 impl NetworkConfig {
     pub fn parse(bytes: &[u8]) -> Option<Self> {
         let mut f = Fields::new(bytes);
+        let revision = f.u64()?;
+        let ice_enable = f.u32()? as i32;
+        let stun = String::from_utf8_lossy(f.blob()?).into_owned();
+        // Older daemons send no certs.
+        let mut certs = Vec::new();
+        if let Some(count) = f.u32() {
+            for _ in 0..count.min(64) {
+                certs.push(String::from_utf8(f.blob()?.to_vec()).ok()?);
+            }
+        }
         Some(Self {
-            revision: f.u64()?,
-            ice_enable: f.u32()? as i32,
-            stun: String::from_utf8_lossy(f.blob()?).into_owned(),
+            revision,
+            ice_enable,
+            stun,
+            certs,
         })
     }
 }

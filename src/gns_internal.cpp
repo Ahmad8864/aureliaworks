@@ -1,5 +1,6 @@
 // GNS internals the public API hides.
 
+#include <atomic>
 #include <cstdint>
 #include <cstring>
 #include <string>
@@ -11,6 +12,16 @@
 #include "../vendor/GameNetworkingSockets/src/steamnetworkingsockets/steamnetworkingsockets_certstore.h"
 
 using namespace SteamNetworkingSocketsLib;
+
+// Strict once Steam's CA is trusted.
+static std::atomic<bool> g_require_signed{false};
+
+namespace SteamNetworkingSocketsLib {
+// Called by the patched connections file.
+EUnsignedCert AureliaRemoteUnsignedCert() {
+	return g_require_signed ? k_EUnsignedCert_Disallow : k_EUnsignedCert_Allow;
+}
+} // namespace SteamNetworkingSocketsLib
 
 static void fail(char *err, int32_t err_len, const char *msg) {
 	if (err && err_len > 0) {
@@ -100,6 +111,77 @@ aurelia_gns_set_steam_certificate(const void *data, int32_t len, char *err, int3
 		fail(err, err_len, status.m_debugMsg);
 	}
 	return ok;
+}
+
+// 0 failed, 1 added, 2 trusted.
+__attribute__((visibility("hidden"))) int32_t aurelia_gns_add_ca_cert(const char *base64,
+								     char *err,
+								     int32_t err_len) {
+	if (!base64 || !*base64) {
+		fail(err, err_len, "empty certificate");
+		return 0;
+	}
+	SteamNetworkingErrMsg msg;
+	CMsgSteamDatagramCertificateSigned signed_cert;
+	CMsgSteamDatagramCertificate cert;
+	if (!ParseCertFromBase64(base64, std::strlen(base64), signed_cert, msg) ||
+	    !cert.ParseFromString(signed_cert.cert())) {
+		fail(err, err_len, "certificate does not parse");
+		return 0;
+	}
+	uint64 key_id = CalculatePublicKeyID_Ed25519(cert.key_data().data(), cert.key_data().size());
+	SteamNetworkingGlobalLock lock("aurelia_gns_add_ca_cert");
+	if (!CertStore_AddCertFromBase64(base64, msg)) {
+		fail(err, err_len, msg);
+		return 0;
+	}
+	auto *utils = static_cast<CSteamNetworkingUtils *>(SteamNetworkingUtils_LibV4());
+	if (!key_id || !CertStore_CheckPublicKey(key_id, utils->GetTimeSecure(), msg)) {
+		fail(err, err_len, msg);
+		return 1;
+	}
+	return 2;
+}
+
+__attribute__((visibility("hidden"))) void aurelia_gns_require_signed_peers(bool on) {
+	g_require_signed = on;
+}
+
+// Test helper: fresh self-signed root.
+__attribute__((visibility("hidden"))) int32_t aurelia_gns_test_root_cert(char *out, int32_t cap) {
+	CECSigningPublicKey pub;
+	CECSigningPrivateKey key;
+	CCrypto::GenerateSigningKeyPair(&pub, &key);
+	std::string raw;
+	if (!pub.GetRawDataAsStdString(&raw))
+		return 0;
+	auto *utils = static_cast<CSteamNetworkingUtils *>(SteamNetworkingUtils_LibV4());
+	time_t now = utils->GetTimeSecure();
+	CMsgSteamDatagramCertificate cert;
+	cert.set_key_type(CMsgSteamDatagramCertificate_EKeyType_ED25519);
+	cert.set_key_data(raw);
+	cert.set_time_created((uint32)(now - 60));
+	cert.set_time_expiry((uint32)(now + 86400));
+	CMsgSteamDatagramCertificateSigned signed_cert;
+	cert.SerializeToString(signed_cert.mutable_cert());
+	CryptoSignature_t sig;
+	key.GenerateSignature(signed_cert.cert().data(), signed_cert.cert().size(), &sig);
+	signed_cert.set_ca_key_id(CalculatePublicKeyID_Ed25519(raw.data(), raw.size()));
+	signed_cert.set_ca_signature(&sig, sizeof(sig));
+	std::string body = signed_cert.SerializeAsString();
+	uint32_t len = (uint32_t)cap;
+	if (!out || cap <= 0 || !CCrypto::Base64Encode(body.data(), body.size(), out, &len, nullptr))
+		return 0;
+	return (int32_t)len;
+}
+
+__attribute__((visibility("hidden"))) bool aurelia_gns_requires_signed_peers() {
+	return g_require_signed;
+}
+
+// Test helper: what patched GNS sees.
+__attribute__((visibility("hidden"))) int32_t aurelia_gns_remote_unsigned_policy() {
+	return (int32_t)AureliaRemoteUnsignedCert();
 }
 
 } // extern "C"
