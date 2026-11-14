@@ -27,6 +27,9 @@ fn item() -> UgcItem {
         votes_down: 2,
         score: 0.5,
         children: 1,
+        metadata: String::new(),
+        kv_tags: Vec::new(),
+        previews: Vec::new(),
     }
 }
 
@@ -167,12 +170,16 @@ fn spec_payload_matches_daemon() {
         search: "s".into(),
         tags: vec!["t".into()],
         ids: vec![42],
+        excluded: vec!["x".into()],
+        account: 5,
+        list: 0,
     };
     let mut expected = vec![
         2, 3, 0, 0, 0, 2, 0, 0, 0, 1, 0, 0, 0, b'c', 1, 0, 0, 0, b's',
     ];
     expected.extend_from_slice(&[1, 0, 0, 0, 1, 0, 0, 0, b't', 1, 0, 0, 0]);
     expected.extend_from_slice(&42u64.to_le_bytes());
+    expected.extend_from_slice(&[1, 0, 0, 0, 1, 0, 0, 0, b'x', 5, 0, 0, 0, 0, 0, 0, 0]);
     assert_eq!(spec.payload(), expected);
 }
 
@@ -224,4 +231,79 @@ fn no_daemon_is_closed() {
     ));
     // Unknown push target is ignored.
     downloaded(480, 4242, 1);
+}
+
+#[test]
+fn publish_result_layouts() {
+    assert_eq!(
+        create_item_bytes(1, 0x0102_0304_0506_0708, true),
+        [1, 0, 0, 0, 8, 7, 6, 5, 4, 3, 2, 1, 1, 0, 0, 0]
+    );
+    assert_eq!(
+        submit_bytes(2, true, 9),
+        [2, 0, 0, 0, 1, 0, 0, 0, 9, 0, 0, 0, 0, 0, 0, 0]
+    );
+}
+
+#[test]
+fn update_payload_matches_daemon() {
+    let update = ItemUpdate {
+        id: 5,
+        title: Some("New title".into()),
+        tags: Some(vec!["Maps".into()]),
+        ..ItemUpdate::default()
+    };
+    let mut expected = 5u64.to_le_bytes().to_vec();
+    expected.push(1 | 8);
+    expected.extend_from_slice(&[9, 0, 0, 0]);
+    expected.extend_from_slice(b"New title");
+    expected.extend_from_slice(&[0; 4 + 4]);
+    expected.extend_from_slice(&[1, 0, 0, 0, 4, 0, 0, 0, b'M', b'a', b'p', b's']);
+    assert_eq!(update.payload(), expected);
+}
+
+#[test]
+fn updates_need_a_daemon() {
+    assert_eq!(start_update(42), INVALID_UPDATE);
+    assert!(!edit_update(77, |_| {}));
+    assert_eq!(progress(77), (update_status::INVALID, 0, 0));
+    assert_eq!(submit(1, 1, 77), 0);
+}
+
+#[test]
+fn item_golden_bytes_from_daemon() {
+    // Daemon's `ugc_golden_bytes` item.
+    let mut b = 1u32.to_le_bytes().to_vec();
+    b.extend_from_slice(&[0, 0, 0, 0, 1, 0, 0, 0]);
+    b.extend_from_slice(&42u64.to_le_bytes());
+    b.extend_from_slice(&1i32.to_le_bytes());
+    b.extend_from_slice(&[0; 12]);
+    b.extend_from_slice(&[3, 0, 0, 0, b'M', b'a', b'p']);
+    b.extend_from_slice(&[0; 4]);
+    b.extend_from_slice(&[0; 8 + 12 + 2]);
+    b.extend_from_slice(&[4, 0, 0, 0, b'M', b'a', b'p', b's']);
+    b.extend_from_slice(&999u64.to_le_bytes());
+    b.extend_from_slice(&[0; 8 + 4 + 16 + 4 + 8]);
+    b.extend_from_slice(&0.5f32.to_bits().to_le_bytes());
+    b.extend_from_slice(&[0; 4]);
+    b.extend_from_slice(&[7, 0, 0, 0]);
+    b.extend_from_slice(b"{\"v\":2}");
+    b.extend_from_slice(&[1, 0, 0, 0, 4, 0, 0, 0, b'm', b'o', b'd', b'e']);
+    b.extend_from_slice(&[3, 0, 0, 0, b'c', b't', b'f', 1, 0, 0, 0, 11, 0, 0, 0]);
+    b.extend_from_slice(b"dQw4w9WgXcQ");
+    b.extend_from_slice(&[0, 0, 0, 0, 1, 0, 0, 0]);
+    let page = UgcPage::parse(&b).unwrap();
+    let item = &page.items[0];
+    assert_eq!((item.id, item.title.as_str(), item.file), (42, "Map", 999));
+    assert_eq!(item.metadata, "{\"v\":2}");
+    assert_eq!(item.kv_tags, vec![("mode".into(), "ctf".into())]);
+    assert_eq!(
+        item.previews,
+        vec![crate::ipc::UgcPreview {
+            url: "dQw4w9WgXcQ".into(),
+            file_name: String::new(),
+            kind: 1,
+        }]
+    );
+    assert_eq!(UgcPage::parse(&b[..b.len() - 1]), None);
 }

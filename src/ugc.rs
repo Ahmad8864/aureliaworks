@@ -9,7 +9,9 @@ use crate::iface::{self, Iface, pipe_user};
 use crate::ipc::{ugc_flag, ugc_kind};
 use crate::licensing;
 use crate::log;
-use crate::workshop::{self, INVALID_QUERY, LIST_SUBSCRIBED, Layout, Spec};
+use crate::workshop::{
+    self, INVALID_QUERY, INVALID_UPDATE, LIST_PUBLISHED, LIST_SUBSCRIBED, Layout, Spec,
+};
 
 /// Struct sizes for `this`.
 fn layout_of(this: *const Iface) -> Option<Layout> {
@@ -41,18 +43,28 @@ extern "C" fn create_user_query(
 ) -> u64 {
     guard("CreateQueryUserUGCRequest", INVALID_QUERY, || {
         let own = licensing::steam_id() as u32;
-        if list != LIST_SUBSCRIBED || account != own {
-            log::once(
-                &format!("ugc:list:{list}"),
-                &format!("CreateQueryUserUGCRequest: list {list} unsupported"),
-            );
-            return INVALID_QUERY;
-        }
-        workshop::create(Spec {
-            kind: ugc_kind::SUBSCRIBED,
-            page,
-            ..Spec::default()
-        })
+        let spec = match list {
+            LIST_SUBSCRIBED if account == own => Spec {
+                kind: ugc_kind::SUBSCRIBED,
+                page,
+                ..Spec::default()
+            },
+            LIST_PUBLISHED => Spec {
+                kind: ugc_kind::USER,
+                account,
+                list,
+                page,
+                ..Spec::default()
+            },
+            _ => {
+                log::once(
+                    &format!("ugc:list:{list}"),
+                    &format!("CreateQueryUserUGCRequest: list {list} unsupported"),
+                );
+                return INVALID_QUERY;
+            }
+        };
+        workshop::create(spec)
     })
 }
 
@@ -155,6 +167,249 @@ extern "C" fn add_required_tag(_this: *mut Iface, handle: u64, tag: *const c_cha
     })
 }
 
+extern "C" fn add_excluded_tag(_this: *mut Iface, handle: u64, tag: *const c_char) -> bool {
+    guard("AddExcludedTag", false, || {
+        let Some(tag) = text(tag) else {
+            return false;
+        };
+        workshop::edit(handle, |s| s.excluded.push(tag))
+    })
+}
+
+/// Copies into `out`; false if absent.
+fn copy_out(value: Option<String>, out: *mut c_char, cap: u32) -> bool {
+    let Some(value) = value else {
+        return false;
+    };
+    let cap = usize::try_from(cap).unwrap_or(0);
+    // SAFETY: caller passes `cap` bytes.
+    unsafe { licensing::copy_c_string(&value, out, cap) > 0 }
+}
+
+extern "C" fn query_metadata(
+    _this: *mut Iface,
+    handle: u64,
+    index: u32,
+    out: *mut c_char,
+    cap: u32,
+) -> bool {
+    guard("GetQueryUGCMetadata", false, || {
+        copy_out(
+            workshop::result(handle, index).map(|i| i.metadata),
+            out,
+            cap,
+        )
+    })
+}
+
+extern "C" fn query_preview_url(
+    _this: *mut Iface,
+    handle: u64,
+    index: u32,
+    out: *mut c_char,
+    cap: u32,
+) -> bool {
+    guard("GetQueryUGCPreviewURL", false, || {
+        copy_out(workshop::result(handle, index).map(|i| i.url), out, cap)
+    })
+}
+
+extern "C" fn query_num_kv_tags(_this: *mut Iface, handle: u64, index: u32) -> u32 {
+    guard("GetQueryUGCNumKeyValueTags", 0, || {
+        workshop::result(handle, index).map_or(0, |i| i.kv_tags.len() as u32)
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+extern "C" fn query_kv_tag(
+    _this: *mut Iface,
+    handle: u64,
+    index: u32,
+    tag: u32,
+    key: *mut c_char,
+    key_cap: u32,
+    value: *mut c_char,
+    value_cap: u32,
+) -> bool {
+    guard("GetQueryUGCKeyValueTag", false, || {
+        let pair = workshop::result(handle, index)
+            .and_then(|i| i.kv_tags.into_iter().nth(usize::try_from(tag).ok()?));
+        let Some((k, v)) = pair else {
+            return false;
+        };
+        copy_out(Some(k), key, key_cap) && copy_out(Some(v), value, value_cap)
+    })
+}
+
+extern "C" fn query_kv_tag_by_key(
+    _this: *mut Iface,
+    handle: u64,
+    index: u32,
+    key: *const c_char,
+    value: *mut c_char,
+    value_cap: u32,
+) -> bool {
+    guard("GetQueryUGCKeyValueTag", false, || {
+        let Some(key) = text(key) else {
+            return false;
+        };
+        let found = workshop::result(handle, index)
+            .and_then(|i| i.kv_tags.into_iter().find(|(k, _)| *k == key))
+            .map(|(_, v)| v);
+        copy_out(found, value, value_cap)
+    })
+}
+
+extern "C" fn query_num_previews(_this: *mut Iface, handle: u64, index: u32) -> u32 {
+    guard("GetQueryUGCNumAdditionalPreviews", 0, || {
+        workshop::result(handle, index).map_or(0, |i| i.previews.len() as u32)
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+extern "C" fn query_preview(
+    _this: *mut Iface,
+    handle: u64,
+    index: u32,
+    preview: u32,
+    url: *mut c_char,
+    url_cap: u32,
+    name: *mut c_char,
+    name_cap: u32,
+    kind: *mut u32,
+) -> bool {
+    guard("GetQueryUGCAdditionalPreview", false, || {
+        let found = workshop::result(handle, index)
+            .and_then(|i| i.previews.into_iter().nth(usize::try_from(preview).ok()?));
+        let Some(p) = found else {
+            return false;
+        };
+        put(kind, p.kind);
+        if !name.is_null() && name_cap > 0 {
+            copy_out(Some(p.file_name), name, name_cap);
+        }
+        copy_out(Some(p.url), url, url_cap)
+    })
+}
+
+extern "C" fn create_item(this: *mut Iface, _app: u32, file_type: u32) -> SteamApiCall {
+    guard("CreateItem", 0, || {
+        let (pipe, user) = pipe_user(this);
+        workshop::create_item(pipe, user, file_type)
+    })
+}
+
+extern "C" fn start_item_update(_this: *mut Iface, _app: u32, id: u64) -> u64 {
+    guard("StartItemUpdate", INVALID_UPDATE, || {
+        workshop::start_update(id)
+    })
+}
+
+extern "C" fn set_item_title(_this: *mut Iface, handle: u64, title: *const c_char) -> bool {
+    guard("SetItemTitle", false, || {
+        let Some(title) = text(title) else {
+            return false;
+        };
+        workshop::edit_update(handle, |u| u.title = Some(title))
+    })
+}
+
+extern "C" fn set_item_description(_this: *mut Iface, handle: u64, desc: *const c_char) -> bool {
+    guard("SetItemDescription", false, || {
+        let Some(desc) = text(desc) else {
+            return false;
+        };
+        workshop::edit_update(handle, |u| u.description = Some(desc))
+    })
+}
+
+extern "C" fn set_item_language(_this: *mut Iface, handle: u64, lang: *const c_char) -> bool {
+    guard("SetItemUpdateLanguage", false, || {
+        let lang = text(lang).unwrap_or_default();
+        // Only the default language.
+        if lang.is_empty() || lang.eq_ignore_ascii_case("english") {
+            workshop::edit_update(handle, |_| {})
+        } else {
+            workshop::refuse(handle, "localized title/description")
+        }
+    })
+}
+
+extern "C" fn set_item_visibility(_this: *mut Iface, handle: u64, visibility: u32) -> bool {
+    guard("SetItemVisibility", false, || {
+        workshop::edit_update(handle, |u| u.visibility = Some(visibility))
+    })
+}
+
+/// `SteamParamStringArray_t`, 4-byte packed.
+#[repr(C, packed(4))]
+pub struct StringArray {
+    strings: *const *const c_char,
+    count: i32,
+}
+
+/// Strings of a game array.
+///
+/// # Safety
+/// `array` null or valid.
+unsafe fn read_strings(array: *const StringArray) -> Option<Vec<String>> {
+    if array.is_null() {
+        return None;
+    }
+    // SAFETY: caller passes a valid array.
+    let (strings, count) = unsafe { ((*array).strings, (*array).count) };
+    let n = usize::try_from(count).ok()?;
+    if n > 0 && strings.is_null() {
+        return None;
+    }
+    (0..n)
+        // SAFETY: `count` pointers follow.
+        .map(|i| text(unsafe { *strings.add(i) }))
+        .collect()
+}
+
+extern "C" fn set_item_tags(_this: *mut Iface, handle: u64, tags: *const StringArray) -> bool {
+    guard("SetItemTags", false, || {
+        // SAFETY: game passes its array.
+        let Some(tags) = (unsafe { read_strings(tags) }) else {
+            return false;
+        };
+        workshop::edit_update(handle, |u| u.tags = Some(tags))
+    })
+}
+
+/// Changes needing uploads we lack.
+extern "C" fn refuse_change(_this: *mut Iface, handle: u64) -> bool {
+    guard("UGC upload setter", false, || {
+        workshop::refuse(handle, "content, preview or metadata change")
+    })
+}
+
+extern "C" fn submit_item_update(
+    this: *mut Iface,
+    handle: u64,
+    _note: *const c_char,
+) -> SteamApiCall {
+    guard("SubmitItemUpdate", 0, || {
+        let (pipe, user) = pipe_user(this);
+        workshop::submit(pipe, user, handle)
+    })
+}
+
+extern "C" fn item_update_progress(
+    _this: *mut Iface,
+    handle: u64,
+    done: *mut u64,
+    total: *mut u64,
+) -> u32 {
+    guard("GetItemUpdateProgress", 0, || {
+        let (status, d, t) = workshop::progress(handle);
+        put(done, d);
+        put(total, t);
+        status
+    })
+}
+
 /// Setters that only shape output.
 extern "C" fn accept_setter(_this: *mut Iface, handle: u64) -> bool {
     guard("UGC setter", false, || workshop::edit(handle, |_| {}))
@@ -249,9 +504,48 @@ extern "C" fn download_item(this: *mut Iface, id: u64, _high_priority: bool) -> 
     })
 }
 
+/// Interface number of a UGC version.
+fn version_number(version: &str) -> u32 {
+    version
+        .strip_prefix("STEAMUGC_INTERFACE_VERSION")
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(0)
+}
+
 /// Implemented UGC slot by name.
-pub fn method(name: &str) -> Option<Slot> {
+pub fn method(version: &str, name: &str) -> Option<Slot> {
+    let number = version_number(version);
     let slot = match name {
+        "AddExcludedTag" => add_excluded_tag as Slot,
+        "GetQueryUGCMetadata" => query_metadata as Slot,
+        "GetQueryUGCPreviewURL" => query_preview_url as Slot,
+        "GetQueryUGCNumKeyValueTags" => query_num_kv_tags as Slot,
+        "GetQueryUGCKeyValueTag" => query_kv_tag as Slot,
+        // Table name of the key overload.
+        "GetQueryFirstUGCKeyValueTag" => query_kv_tag_by_key as Slot,
+        "GetQueryUGCNumAdditionalPreviews" => query_num_previews as Slot,
+        // Older ones return a bool flag.
+        "GetQueryUGCAdditionalPreview" if number >= 8 => query_preview as Slot,
+        "CreateItem" => create_item as Slot,
+        "StartItemUpdate" => start_item_update as Slot,
+        "SetItemTitle" => set_item_title as Slot,
+        "SetItemDescription" => set_item_description as Slot,
+        "SetItemUpdateLanguage" => set_item_language as Slot,
+        "SetItemVisibility" => set_item_visibility as Slot,
+        "SetItemTags" => set_item_tags as Slot,
+        "SetItemMetadata"
+        | "SetItemContent"
+        | "SetItemPreview"
+        | "AddItemKeyValueTag"
+        | "RemoveItemKeyValueTags"
+        | "AddItemPreviewFile"
+        | "AddItemPreviewVideo"
+        | "UpdateItemPreviewFile"
+        | "UpdateItemPreviewVideo"
+        | "RemoveItemPreview"
+        | "SetAllowLegacyUpload" => refuse_change as Slot,
+        "SubmitItemUpdate" => submit_item_update as Slot,
+        "GetItemUpdateProgress" => item_update_progress as Slot,
         "CreateQueryUserUGCRequest" => create_user_query as Slot,
         "CreateQueryAllUGCRequest" | "CreateQueryAllUGCRequestPage" => create_all_query as Slot,
         "CreateQueryAllUGCRequestCursor" => create_all_query_cursor as Slot,
@@ -304,7 +598,7 @@ mod tests {
                 "DownloadItem",
             ] {
                 assert!(names.contains(&needed), "{version} {needed}");
-                assert!(method(needed).is_some());
+                assert!(method(&version, needed).is_some());
             }
             assert!(workshop::layout(&version).is_some());
         }
