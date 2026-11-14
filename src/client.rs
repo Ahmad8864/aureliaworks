@@ -42,6 +42,14 @@ extern "C" fn release_user(_this: *mut Iface, pipe: HSteamPipe, user: HSteamUser
     guard("ReleaseUser", (), || state().release_user(pipe, user))
 }
 
+/// SDK fetches these with user 0.
+pub fn is_pipe_level(version: &str) -> bool {
+    matches!(
+        aurelia_steamworks_abi::family(version),
+        "SteamUtils" | "SteamNetworkingUtils"
+    )
+}
+
 /// Shared by every `GetISteam*` getter.
 extern "C" fn get_interface(
     _this: *mut Iface,
@@ -54,7 +62,8 @@ extern "C" fn get_interface(
         let Some(version) = (unsafe { iface::c_str(version) }) else {
             return std::ptr::null_mut();
         };
-        if !state().has_user(pipe, user) {
+        let pipe_wide = user == 0 && is_pipe_level(&version) && state().has_pipe(pipe);
+        if !pipe_wide && !state().has_user(pipe, user) {
             log::line(&format!(
                 "refused {version}: user {user} not on pipe {pipe}"
             ));
@@ -146,6 +155,37 @@ mod tests {
                 assert!(names.contains(&needed), "{version} lacks {needed}");
             }
         }
+    }
+
+    #[test]
+    fn only_utils_are_pipe_level() {
+        for v in ["SteamUtils010", "SteamUtils005", "SteamNetworkingUtils004"] {
+            assert!(is_pipe_level(v), "{v}");
+        }
+        for v in [
+            "SteamUser021",
+            "STEAMAPPS_INTERFACE_VERSION008",
+            "SteamFriends017",
+        ] {
+            assert!(!is_pipe_level(v), "{v}");
+        }
+    }
+
+    #[test]
+    fn user_zero_gets_pipe_level_only() {
+        let pipe = state().create_pipe();
+        let ask = |user, pipe, v: &std::ffi::CStr| {
+            get_interface(std::ptr::null_mut(), user, pipe, v.as_ptr())
+        };
+        assert!(!ask(0, pipe, c"SteamUtils010").is_null());
+        assert!(ask(0, pipe, c"SteamUser021").is_null());
+        assert!(ask(0, pipe, c"STEAMAPPS_INTERFACE_VERSION008").is_null());
+        // A pipe is still required.
+        assert!(ask(0, pipe + 1000, c"SteamUtils010").is_null());
+        // Same object as GetISteamUtils.
+        let direct = get_isteam_utils(std::ptr::null_mut(), pipe, c"SteamUtils010".as_ptr());
+        assert_eq!(direct, ask(0, pipe, c"SteamUtils010"));
+        state().release_pipe(pipe);
     }
 
     #[test]
