@@ -15,6 +15,8 @@ mod matchmaking;
 pub mod networking;
 mod remote_storage;
 pub mod state;
+mod stats;
 mod stubs;
 mod user;
+mod user_stats;
 mod utils;

@@ -9,7 +9,9 @@ use aurelia_steamworks_abi::{
 };
 
 use crate::stubs::{self, STUB_SLOTS};
-use crate::{apps, auth_tickets, client, log, matchmaking, remote_storage, user, utils};
+use crate::{
+    apps, auth_tickets, client, log, matchmaking, remote_storage, user, user_stats, utils,
+};
 
 /// C++ object: vtable pointer first.
 #[repr(C)]
@@ -63,6 +65,8 @@ fn implemented(version: &str, method: &str) -> Option<Slot> {
         remote_storage::method(method)
     } else if version == "SteamMatchMaking009" {
         matchmaking::method(method)
+    } else if version.starts_with("STEAMUSERSTATS_INTERFACE_VERSION") {
+        user_stats::method(method)
     } else {
         None
     }
@@ -146,6 +150,10 @@ pub fn object(version: &str, pipe: HSteamPipe, user: HSteamUser) -> *mut c_void 
     }));
     reg.objects.insert((version, pipe, user), obj as usize);
     reg.addresses.insert(obj as usize);
+    drop(reg);
+    if version.starts_with("STEAMUSERSTATS_INTERFACE_VERSION") {
+        user_stats::on_created(version, pipe, user);
+    }
     obj.cast()
 }
 
