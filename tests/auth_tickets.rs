@@ -95,7 +95,7 @@ fn daemon(path: &Path) -> Arc<Mutex<Vec<u32>>> {
     cancelled
 }
 
-/// Waits for callback `id`; returns its bytes.
+/// Waits for callback `id`, returns bytes.
 fn wait_for(lib: &Lib, pipe: i32, id: c_int) -> Vec<u8> {
     let get: BGetCallback = lib.sym("Steam_BGetCallback");
     let free: FreeLastCallback = lib.sym("Steam_FreeLastCallback");

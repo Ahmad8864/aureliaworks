@@ -5,7 +5,8 @@ use std::ffi::{CStr, c_char, c_void};
 use std::sync::{LazyLock, Mutex};
 
 use aurelia_steamworks_abi::{
-    HSteamPipe, HSteamUser, KNOWN_INTERFACES, Ret, Slot, VTABLES, return_kind, slots,
+    HSteamPipe, HSteamUser, KNOWN_INTERFACES, Slot, VTABLES, return_kind, slots,
+    tableless_return_kind,
 };
 
 use crate::stubs::{self, STUB_SLOTS};
@@ -109,7 +110,9 @@ fn build_vtable(version: &str) -> Box<[Slot]> {
                     .unwrap_or_else(|| stubs::slot(i, return_kind(version, name)))
             })
             .collect(),
-        None => (0..STUB_SLOTS).map(|i| stubs::slot(i, Ret::Int)).collect(),
+        None => (0..STUB_SLOTS)
+            .map(|i| stubs::slot(i, tableless_return_kind(version, i)))
+            .collect(),
     }
 }
 
@@ -210,6 +213,7 @@ pub(crate) fn vtable_of(obj: *mut c_void) -> &'static [Slot] {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use aurelia_steamworks_abi::{Ret, TABLELESS_STRING_SLOTS};
 
     type StubFn = extern "C" fn(*const Iface) -> u64;
 
@@ -312,6 +316,24 @@ mod tests {
             }
         }
         assert!(checked > 50, "{checked}");
+    }
+
+    #[test]
+    fn tableless_string_slots_never_return_null() {
+        let mut checked = 0;
+        for (n, (version, indexes)) in TABLELESS_STRING_SLOTS.iter().enumerate() {
+            let pipe = 3000 + n as i32;
+            let obj = object(version, pipe, pipe);
+            assert!(!obj.is_null(), "{version}");
+            let table = vtable_of(obj);
+            for &i in *indexes {
+                // SAFETY: extra zero args are ignored.
+                let f: AnyStrFn = unsafe { std::mem::transmute(table[i]) };
+                assert!(!f(obj, 0, 0, 0, 0, 0, 0).is_null(), "{version} slot {i}");
+                checked += 1;
+            }
+        }
+        assert!(checked >= 60, "{checked}");
     }
 
     #[test]

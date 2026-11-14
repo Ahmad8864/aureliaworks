@@ -276,7 +276,6 @@ pub fn server_time(pipe: HSteamPipe, user: HSteamUser) -> u32 {
     })
 }
 
-/// Logon country, else empty.
 /// UI and game languages, cached.
 pub fn languages(pipe: HSteamPipe, user: HSteamUser) -> Option<Languages> {
     let d = daemon()?;
@@ -299,6 +298,7 @@ pub fn languages(pipe: HSteamPipe, user: HSteamUser) -> Option<Languages> {
     Some(found)
 }
 
+/// Logon country, else empty.
 pub fn ip_country(pipe: HSteamPipe, user: HSteamUser) -> String {
     session(pipe, user)
         .map(|(_, info)| info.country)
