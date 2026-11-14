@@ -20,5 +20,8 @@ Every declaration in the `aurelia-steamworks-abi` crate (`abi/src/lib.rs`) is wr
 | Ownership ticket layout: u32 body length at 0, SteamID at 8, AppID at 16, 128-byte signature after the body; `GetAppOwnershipTicketData` reports those offsets | Aurelia `src/steam_client/ticket_cache.rs` (verifies Steam's RSA signature over the body) |
 | `EResult` values 1 (OK), 2 (Fail), 3 (NoConnection) | gbe_fork `sdk/steam/steamclientpublic.h` |
 | `ISteamUtils` `IsAPICallCompleted`, `GetAPICallFailureReason`, `GetAPICallResult` parameters, and `ESteamAPICallFailure` values | gbe_fork `sdk/steam/isteamutils<NNN>.h` |
+| Method order and parameters of `SteamNetworkingSockets012`, `SteamNetworkingUtils004`, `SteamNetworkingMessages002` | Not written by hand: the objects are Valve's GameNetworkingSockets (BSD-3, submodule `vendor/GameNetworkingSockets` at d534c19) compiled from its `include/steam/isteamnetworking*.h`, which Valve publishes as the same API |
+| Networking callback ids and layouts (`SteamNetConnectionStatusChangedCallback_t` 1221, `SteamNetAuthenticationStatus_t` 1222, `SteamRelayNetworkStatus_t` 1281, `SteamNetworkingMessagesSessionRequest_t` 1251, `SteamNetworkingMessagesSessionFailed_t` 1252) | `src/gns_shim.cpp` copies each struct with `sizeof(T)` and `T::k_iCallback` from the same GNS headers; no layout is restated in Rust |
+| `k_ESteamNetworkingAvailability_CannotTry` = -102 (used in a test) | GNS `include/steam/steamnetworkingtypes.h` |
 
 When adding an interface, add a row here.

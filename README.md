@@ -35,9 +35,19 @@ Ownership, DLC and app tickets come from the daemon, never from local files or g
 
 Answers are cached per daemon connection, so per-frame checks don't reach Steam. When the connection is lost the cache is dropped and every call fails closed (false, 0, empty string, `k_EResultNoConnection`).
 
+## Networking (feature `networking`)
+
+`cargo build --release --features networking` embeds Valve's [GameNetworkingSockets](https://github.com/ValveSoftware/GameNetworkingSockets) (BSD-3-Clause, git submodule in `vendor/`, pinned commit; run `git submodule update --init` first). It is built as a static library with hidden symbols, so the `.so` still exports only the Steam entry points. `GetISteamGenericInterface` then hands out GNS's own objects for `SteamNetworkingSockets012`, `SteamNetworkingUtils004` and `SteamNetworkingMessages002`; their identity is the SteamID of the daemon session, and without a session they are null. Connection, auth, relay and messages-session callbacks are copied into the pipe's callback queue whenever the game polls callbacks.
+
+Only direct UDP and ICE work. There is no Steam Datagram Relay: `GetRelayNetworkStatus` reports `CannotTry`, as GNS does without SDR. Certificates and signaling through the daemon come later. Older interface versions (`SteamNetworkingSockets008`-`011`, `SteamNetworkingUtils003`) still get stubs.
+
+Build needs: cmake, a C++17 compiler, protobuf (with protoc) and OpenSSL from the host, found with pkg-config. x86_64 only; an i686 build skips it.
+
+The feature is off by default because the result links the host's `libprotobuf`, abseil and `libcrypto` dynamically. Those libraries are missing inside Steam Runtime containers (umu/Proton), where the whole `steamclient.so` would then fail to load, and a game that also uses the host's `libprotobuf` with its own GNS would abort on duplicate protobuf descriptors. Linking protobuf and the crypto library statically would remove both problems.
+
 ## Tests
 
-`cargo test` runs the unit tests, `tests/licensing.rs` (every licensing call against a scripted fake daemon: owned, not owned and after the daemon hangs up), and `tests/load_so.rs`, which builds the cdylib with the `test-hooks` feature, loads it with `dlopen` the way `lsteamclient` does, creates a pipe and user through the `SteamClient020` vtable and receives a queued callback and a call result. The `test-hooks` feature adds `AureliaSteamworks_Test*` exports to queue callbacks; never ship a build with it.
+`cargo test` (add `--features networking` for the GNS tests) runs the unit tests, `tests/licensing.rs` (every licensing call against a scripted fake daemon: owned, not owned and after the daemon hangs up), and `tests/load_so.rs`, which builds the cdylib with the `test-hooks` feature, loads it with `dlopen` the way `lsteamclient` does, creates a pipe and user through the `SteamClient020` vtable and receives a queued callback and a call result. The `test-hooks` feature adds `AureliaSteamworks_Test*` exports to queue callbacks; never ship a build with it.
 
 ## 32-bit build (`sdk32`)
 

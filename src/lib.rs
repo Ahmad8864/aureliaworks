@@ -8,6 +8,7 @@ mod iface;
 pub mod ipc;
 mod licensing;
 pub mod log;
+pub mod networking;
 pub mod state;
 mod stubs;
 mod user;
