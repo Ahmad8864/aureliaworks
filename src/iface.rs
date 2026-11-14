@@ -252,12 +252,12 @@ mod tests {
 
     #[test]
     fn steam_id_methods_get_typed_stubs() {
-        let version = "STEAMAPPS_INTERFACE_VERSION008";
+        let version = "SteamFriends017";
         let obj = object(version, 5, 5);
         let index = slots(version)
             .unwrap()
             .iter()
-            .position(|m| *m == "GetAppOwner")
+            .position(|m| *m == "GetClanOwner")
             .unwrap();
         assert_eq!(vtable_of(obj)[index], stubs::slot(index, Ret::SteamId));
         assert!(is_object(obj as usize));

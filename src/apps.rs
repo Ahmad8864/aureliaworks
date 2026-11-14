@@ -7,6 +7,7 @@ use aurelia_steamworks_abi::Slot;
 use crate::guard::guard;
 use crate::iface::{Iface, pipe_user};
 use crate::licensing::{self, TICKET_APP_ID_AT, TICKET_STEAM_ID_AT};
+use crate::stubs::SteamIdRet;
 
 extern "C" fn is_subscribed(this: *mut Iface) -> bool {
     guard("BIsSubscribed", false, || {
@@ -99,6 +100,15 @@ extern "C" fn app_build_id(this: *mut Iface) -> c_int {
     })
 }
 
+/// Family Sharing lender, else us.
+extern "C" fn app_owner(this: *mut Iface) -> SteamIdRet {
+    guard("GetAppOwner", SteamIdRet::default(), || {
+        let (pipe, user) = pipe_user(this);
+        let owner = licensing::app_owner(pipe, user, licensing::app_id());
+        SteamIdRet(owner.to_le_bytes())
+    })
+}
+
 /// Implemented apps slot by name.
 pub fn method(name: &str) -> Option<Slot> {
     let slot = match name {
@@ -110,6 +120,7 @@ pub fn method(name: &str) -> Option<Slot> {
         "GetCurrentGameLanguage" => current_game_language as Slot,
         "GetAppInstallDir" => app_install_dir as Slot,
         "GetAppBuildId" => app_build_id as Slot,
+        "GetAppOwner" => app_owner as Slot,
         _ => return None,
     };
     Some(slot)

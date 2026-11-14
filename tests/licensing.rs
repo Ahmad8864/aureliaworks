@@ -12,6 +12,8 @@ use common::*;
 use steamclient::ipc::{self, Fields, cmd, dlc_flag, frame, status};
 
 const SID: u64 = 76_561_197_960_287_930;
+/// Family member lending the game.
+const LENDER: u64 = 76_561_197_960_287_999;
 const APP: u32 = 480;
 const DIE: u32 = 666;
 const TIME: u32 = 1_800_000_000;
@@ -21,6 +23,8 @@ const TIME: u32 = 1_800_000_000;
 struct Script {
     owned: Vec<u32>,
     encrypted_result: u32,
+    /// Family Sharing lender, if any.
+    lender: Option<u64>,
 }
 
 /// Ticket shaped like Steam's.
@@ -61,7 +65,13 @@ fn answer(script: &Script, app: u32, command: u8, body: &[u8]) -> Option<(u8, Ve
             ok(out)
         }
         cmd::OWNERSHIP_TICKET if app == DIE => None,
-        cmd::OWNERSHIP_TICKET if script.owned.contains(&app) => ok(ticket(app)),
+        cmd::OWNERSHIP_TICKET if script.owned.contains(&app) => {
+            let mut out = ticket(app);
+            if body.first() == Some(&ipc::ownership_flag::WITH_OWNER) {
+                out.extend_from_slice(&script.lender.unwrap_or(SID).to_le_bytes());
+            }
+            ok(out)
+        }
         cmd::OWNERSHIP_TICKET => Some((status::FAILED, b"not owned".to_vec())),
         cmd::DLC_LIST => ok(dlc_list()),
         cmd::APP_INFO => {
@@ -284,6 +294,11 @@ impl Session {
         (n, at, buf)
     }
 
+    fn app_owner(&self) -> u64 {
+        let f = self.apps.slot::<SteamIdFn>("GetAppOwner");
+        u64::from_le_bytes(unsafe { f(self.apps.this) }.0)
+    }
+
     fn steam_id(&self) -> u64 {
         let f = self.user.slot::<SteamIdFn>("GetSteamID");
         u64::from_le_bytes(unsafe { f(self.user.this) }.0)
@@ -363,6 +378,7 @@ fn owned_not_owned_and_daemon_down() {
         Script {
             owned: vec![APP, 1001, 1003],
             encrypted_result: 1,
+            lender: Some(LENDER),
         },
     );
     scripted_daemon(
@@ -370,6 +386,7 @@ fn owned_not_owned_and_daemon_down() {
         Script {
             owned: Vec::new(),
             encrypted_result: 15,
+            lender: None,
         },
     );
     // SAFETY: single test, set before loading.
@@ -407,6 +424,7 @@ fn owned_not_owned_and_daemon_down() {
     assert_eq!(s.ticket_data(APP, 100).0, 0, "buffer too small");
     assert_eq!(s.ticket_data(70, 512).0, 0, "not owned");
     assert_eq!(s.steam_id(), SID);
+    assert_eq!(s.app_owner(), LENDER);
     assert!(s.logged_on());
     assert_eq!(s.encrypted(b"hi"), (1, false));
     assert_eq!(s.encrypted_ticket(), Some(b"enc:hi".to_vec()));
@@ -428,6 +446,7 @@ fn owned_not_owned_and_daemon_down() {
     assert_eq!(s.dlc(0), None);
     assert_eq!(s.ticket_data(APP, 512).0, 0);
     assert_eq!(s.steam_id(), 0);
+    assert_eq!(s.app_owner(), 0, "daemon down");
     assert!(!s.logged_on());
     assert_eq!(s.encrypted(b"hi"), (3, true));
     assert_eq!(s.encrypted_ticket(), None);
@@ -448,6 +467,7 @@ fn owned_not_owned_and_daemon_down() {
     assert_eq!(s.dlc_count(), 3, "list is not ownership");
     assert_eq!(s.ticket_data(APP, 512).0, 0);
     assert_eq!(s.steam_id(), SID);
+    assert_eq!(s.app_owner(), 0, "not owned");
     assert_eq!(s.encrypted(b"hi"), (15, false));
     assert_eq!(s.encrypted_ticket(), None);
 

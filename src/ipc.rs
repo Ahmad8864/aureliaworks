@@ -106,6 +106,12 @@ pub mod ugc_flag {
     pub const DOWNLOADING: u8 = 4;
 }
 
+/// `OWNERSHIP_TICKET` request flags.
+pub mod ownership_flag {
+    /// Append the owner SteamID.
+    pub const WITH_OWNER: u8 = 1;
+}
+
 /// Per-DLC flag bits.
 pub mod dlc_flag {
     /// Has a store page.

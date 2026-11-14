@@ -59,6 +59,8 @@ struct Cache {
     session: Option<(Instant, SessionInfo)>,
     status: Option<(Instant, bool)>,
     encrypted: Option<Vec<u8>>,
+    /// App to owner SteamID.
+    owners: HashMap<u32, u64>,
 }
 
 static CACHE: LazyLock<Mutex<Cache>> = LazyLock::new(Mutex::default);
@@ -131,6 +133,40 @@ pub fn ownership_ticket(pipe: HSteamPipe, user: HSteamUser, app: u32) -> Option<
         return None;
     }
     Some(ticket)
+}
+
+/// Splits ticket and owner trailer.
+pub fn split_owner(reply: &[u8]) -> Option<(&[u8], u64)> {
+    let at = reply.len().checked_sub(8)?;
+    let (ticket, owner) = reply.split_at(at);
+    Some((ticket, u64::from_le_bytes(owner.try_into().ok()?)))
+}
+
+/// Owner per Steam; 0 when unknown.
+pub fn app_owner(pipe: HSteamPipe, user: HSteamUser, app: u32) -> u64 {
+    let Some(d) = daemon() else { return 0 };
+    if let Some(&owner) = cache(&d).owners.get(&app) {
+        return owner;
+    }
+    let flags = [ipc::ownership_flag::WITH_OWNER];
+    let reply = match d.request_for(app, pipe, user, cmd::OWNERSHIP_TICKET, &flags) {
+        Ok(reply) => reply,
+        Err(e) => {
+            note(&format!("owner of {app}"), &e);
+            return 0;
+        }
+    };
+    let Some((ticket, owner)) = split_owner(&reply) else {
+        return 0;
+    };
+    if ticket_layout(ticket, app, d.steam_id()).is_none() {
+        log::line(&format!("owner of {app}: ticket does not check out"));
+        return 0;
+    }
+    if owner != 0 {
+        cache(&d).owners.insert(app, owner);
+    }
+    owner
 }
 
 /// True only with a valid ticket.
