@@ -30,6 +30,7 @@ Ownership, DLC and app tickets come from the daemon, never from local files or g
 
 - `ISteamUser`: `GetSteamID` (from the daemon's welcome), `BLoggedOn` (daemon status, cached 5 s), `RequestEncryptedAppTicket` / `GetEncryptedAppTicket` (Steam's encrypted ticket with the game's data; the call result is `EncryptedAppTicketResponse_t`).
 - `ISteamApps`: `BIsSubscribed` and `BIsSubscribedApp` are true only when the daemon returns a Steam ownership ticket for that app and account. `BIsDlcInstalled` additionally needs the DLC in the game's PICS DLC list with its depots installed (or none needed) and not disabled. `GetDLCCount` / `BGetDLCDataByIndex` list the PICS DLC with store names; `available` means the DLC has a store page. `GetCurrentGameLanguage`, `GetAppInstallDir` and `GetAppBuildId` come from Aurelia's appmanifest (language falls back to Aurelia's configured language).
+- `ISteamApps::GetAppOwner` returns the family member who lent the game under Family Sharing, else the player. The daemon asks Steam's family group for the lender and appends the owner to the ownership ticket answer only when the request asks for it, so older libraries keep getting a bare ticket. Unknown owner, no license or no daemon return an invalid `CSteamID`.
 - `ISteamAppTicket::GetAppOwnershipTicketData` copies the Steam-signed ownership ticket and reports where the AppID, SteamID and signature sit.
 - `ISteamUtils`: `GetAppID`, `GetServerRealTime`, `GetIPCountry` (Steam's logon country), `IsOverlayEnabled` is always false.
 
@@ -122,7 +123,7 @@ Who loads it: 32-bit native Linux games, and Proton builds whose `lsteamclient` 
 i386 rules the library follows:
 
 - Methods use the Itanium C++ ABI on i386: cdecl with `this` as the first stack argument, so vtable functions are `extern "C"`. Linux has no thiscall.
-- Structs such as `CSteamID` are returned in memory: the caller passes a hidden pointer before `this`, and the callee pops it (`ret $4`) and returns it in `eax`. `GetSteamID` and `GetAppOwner` get stubs that zero the `CSteamID`.
+- Structs such as `CSteamID` are returned in memory: the caller passes a hidden pointer before `this`, and the callee pops it (`ret $4`) and returns it in `eax`. Unimplemented `CSteamID` methods get stubs that zero it.
 - Other unimplemented slots go through small assembly entries that check whether the first argument is one of our objects. If not and the second is, the call used a hidden struct pointer: the entry pops it and leaves the struct unwritten. This keeps the caller's stack intact on interfaces without a method table.
 - `float` and `double` come back on the x87 stack. Methods classified as floating point get stubs that push 0.0. Interfaces without a method table cannot be classified, so a float method there still returns through `eax`; none of the tabled interfaces return floats.
 - `CallbackMsg_t` is 16 bytes on i386 (4-byte packing, 4-byte pointer). `SteamAPICallCompleted_t` stays 16 bytes. Callback payloads use Linux packing on both architectures.

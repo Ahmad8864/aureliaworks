@@ -115,3 +115,13 @@ fn wire_parsers() {
         }])
     );
 }
+
+#[test]
+fn owner_trailer_splits() {
+    let mut reply = ticket(480, SID);
+    reply.extend_from_slice(&7u64.to_le_bytes());
+    let (t, owner) = split_owner(&reply).unwrap();
+    assert_eq!((t, owner), (&ticket(480, SID)[..], 7));
+    assert_eq!(split_owner(&[1, 2]), None);
+    assert_eq!(app_owner(1, 1, 480), 0, "no daemon");
+}
