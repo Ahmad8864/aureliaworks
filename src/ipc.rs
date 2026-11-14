@@ -951,11 +951,23 @@ fn decode_response(payload: &[u8]) -> Option<(u32, Reply)> {
     Some((id, reply))
 }
 
+/// Zeroes a buffer the optimizer keeps.
+pub fn wipe(buf: &mut [u8]) {
+    for b in buf.iter_mut() {
+        // SAFETY: valid exclusive pointer.
+        unsafe { std::ptr::write_volatile(b, 0) };
+    }
+    std::sync::atomic::compiler_fence(Ordering::SeqCst);
+}
+
 fn read_loop(mut stream: UnixStream, shared: Arc<Shared>) {
-    while let Ok((kind, payload)) = read_frame(&mut stream) {
+    while let Ok((kind, mut payload)) = read_frame(&mut stream) {
         match kind {
             frame::RESPONSE => {
-                let Some((id, reply)) = decode_response(&payload) else {
+                let decoded = decode_response(&payload);
+                // Replies may hold key material.
+                wipe(&mut payload);
+                let Some((id, reply)) = decoded else {
                     continue;
                 };
                 let waiter = lock(&shared.pending).remove(&id);
