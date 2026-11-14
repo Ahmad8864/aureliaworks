@@ -7,7 +7,7 @@ const STATE: [u8; 50] = [
 ];
 
 /// Serializes tests using the pipe.
-static PIPE_LOCK: Mutex<()> = Mutex::new(());
+pub static PIPE_LOCK: Mutex<()> = Mutex::new(());
 
 fn drain(pipe: HSteamPipe) -> Vec<(i32, Vec<u8>)> {
     let mut out = Vec::new();
@@ -123,6 +123,7 @@ fn handed_out_strings_live_on() {
 
 #[test]
 fn filters_reset_after_request() {
+    let _lock = PIPE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     add_filter("mode", "ctf", 0, filter::STRING);
     set_result_count(5);
     let call = request_list(0, 0);

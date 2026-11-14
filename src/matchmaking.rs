@@ -350,6 +350,9 @@ mod tests {
 
     #[test]
     fn calls_without_daemon_finish_failed() {
+        let _lock = crate::lobbies::tests::PIPE_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         let pipe = state().create_pipe();
         let call = lobbies::create(pipe, 1, 2, 4);
         assert_ne!(call, lobbies::NO_CALL);

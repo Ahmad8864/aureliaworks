@@ -549,4 +549,4 @@ pub const NO_CALL: SteamApiCall = API_CALL_INVALID;
 
 #[cfg(test)]
 #[path = "lobbies_tests.rs"]
-mod tests;
+pub(crate) mod tests;
