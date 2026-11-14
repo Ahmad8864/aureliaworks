@@ -110,6 +110,17 @@ extern "C" fn get_ip_country(this: *mut Iface) -> *const c_char {
     })
 }
 
+/// Configured UI language; english fallback.
+extern "C" fn get_steam_ui_language(this: *mut Iface) -> *const c_char {
+    guard("GetSteamUILanguage", c"english".as_ptr(), || {
+        let (pipe, user) = pipe_user(this);
+        match licensing::languages(pipe, user) {
+            Some(l) if !l.ui.is_empty() => licensing::intern(&l.ui),
+            _ => c"english".as_ptr(),
+        }
+    })
+}
+
 /// No overlay without Valve's client.
 extern "C" fn is_overlay_enabled(_this: *mut Iface) -> bool {
     false
@@ -157,6 +168,7 @@ pub fn method(name: &str) -> Option<Slot> {
         "GetAppID" => get_app_id as Slot,
         "GetServerRealTime" => get_server_real_time as Slot,
         "GetIPCountry" => get_ip_country as Slot,
+        "GetSteamUILanguage" => get_steam_ui_language as Slot,
         "IsOverlayEnabled" => is_overlay_enabled as Slot,
         "GetImageSize" => get_image_size as Slot,
         "GetImageRGBA" => get_image_rgba as Slot,

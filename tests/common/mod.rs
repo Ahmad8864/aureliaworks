@@ -130,13 +130,13 @@ pub fn next(get: BGetCallback, pipe: i32) -> Option<CallbackMsg> {
 
 /// Fake daemon answering every hello.
 pub fn fake_daemon(path: &Path, welcome_code: u8) {
-    fake_daemon_answering(path, welcome_code, 7, |_, _| {
+    fake_daemon_answering(path, welcome_code, 7, |_, _, _| {
         (ipc::status::UNSUPPORTED, Vec::new())
     });
 }
 
-/// Answers requests: command, body.
-pub type Answer = fn(u8, &[u8]) -> (u8, Vec<u8>);
+/// Answers requests: app, command, body.
+pub type Answer = fn(u32, u8, &[u8]) -> (u8, Vec<u8>);
 
 /// Fake daemon as `steam_id` with answers.
 pub fn fake_daemon_answering(path: &Path, welcome_code: u8, steam_id: u64, answer: Answer) {
@@ -158,7 +158,8 @@ pub fn fake_daemon_answering(path: &Path, welcome_code: u8, steam_id: u64, answe
                     if kind != ipc::frame::REQUEST || payload.len() < 17 {
                         continue;
                     }
-                    let (code, body) = answer(payload[16], &payload[17..]);
+                    let app = u32::from_le_bytes(payload[4..8].try_into().unwrap());
+                    let (code, body) = answer(app, payload[16], &payload[17..]);
                     let mut reply = payload[..4].to_vec();
                     reply.push(code);
                     reply.extend_from_slice(&body);
@@ -239,6 +240,8 @@ pub mod ipc {
     }
 
     pub const NETWORKING_CERT: u8 = 110;
+    pub const APP_INFO: u8 = 7;
+    pub const LANGUAGES: u8 = 120;
 
     pub fn put_blob(out: &mut Vec<u8>, bytes: &[u8]) {
         out.extend_from_slice(&(bytes.len() as u32).to_le_bytes());

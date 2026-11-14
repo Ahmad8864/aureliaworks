@@ -93,6 +93,8 @@ pub mod cmd {
     /// SDR signaling range is 115-119.
     pub const P2P_SIGNAL: u8 = 115;
     pub const NETWORK_CONFIG: u8 = 116;
+    /// Proton setup range is 120-124.
+    pub const LANGUAGES: u8 = 120;
 }
 
 /// Cloud info flag bits.
@@ -690,6 +692,25 @@ pub fn signal_payload(to: u64, signal: &[u8]) -> Vec<u8> {
     let mut out = to.to_le_bytes().to_vec();
     put_blob(&mut out, signal);
     out
+}
+
+/// UI language and game languages.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Languages {
+    pub ui: String,
+    /// Comma-separated, Steam names.
+    pub available: String,
+}
+
+impl Languages {
+    pub fn parse(bytes: &[u8]) -> Option<Self> {
+        let mut f = Fields::new(bytes);
+        let text = |b: &[u8]| String::from_utf8_lossy(b).into_owned();
+        Some(Self {
+            ui: text(f.blob()?),
+            available: text(f.blob()?),
+        })
+    }
 }
 
 /// Server time and logon country.

@@ -11,7 +11,7 @@ use common::*;
 const SID: u64 = 76_561_197_960_287_930;
 
 /// Certificates for app 480 only.
-fn answer(command: u8, _body: &[u8]) -> (u8, Vec<u8>) {
+fn answer(_app: u32, command: u8, _body: &[u8]) -> (u8, Vec<u8>) {
     if command != ipc::NETWORKING_CERT {
         return (ipc::status::UNSUPPORTED, Vec::new());
     }

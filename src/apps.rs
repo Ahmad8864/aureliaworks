@@ -76,6 +76,26 @@ extern "C" fn current_game_language(this: *mut Iface) -> *const c_char {
     })
 }
 
+/// Daemon's list, else current language.
+extern "C" fn available_game_languages(this: *mut Iface) -> *const c_char {
+    guard("GetAvailableGameLanguages", c"".as_ptr(), || {
+        let (pipe, user) = pipe_user(this);
+        if let Some(l) = licensing::languages(pipe, user).filter(|l| !l.available.is_empty()) {
+            return licensing::intern(&l.available);
+        }
+        let info = licensing::app_info(pipe, user, licensing::app_id());
+        licensing::intern(info.as_ref().map_or("", |i| &i.language))
+    })
+}
+
+/// Installed per local manifests, any app.
+extern "C" fn is_app_installed(this: *mut Iface, app: u32) -> bool {
+    guard("BIsAppInstalled", false, || {
+        let (pipe, user) = pipe_user(this);
+        licensing::app_info(pipe, user, app).is_some_and(|i| !i.install_dir.is_empty())
+    })
+}
+
 extern "C" fn app_install_dir(this: *mut Iface, app: u32, out: *mut c_char, cap: u32) -> u32 {
     guard("GetAppInstallDir", 0, || {
         let (pipe, user) = pipe_user(this);
@@ -119,6 +139,8 @@ pub fn method(name: &str) -> Option<Slot> {
         "BGetDLCDataByIndex" => dlc_data_by_index as Slot,
         "GetCurrentGameLanguage" => current_game_language as Slot,
         "GetAppInstallDir" => app_install_dir as Slot,
+        "GetAvailableGameLanguages" => available_game_languages as Slot,
+        "BIsAppInstalled" => is_app_installed as Slot,
         "GetAppBuildId" => app_build_id as Slot,
         "GetAppOwner" => app_owner as Slot,
         _ => return None,

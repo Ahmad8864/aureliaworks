@@ -15,6 +15,8 @@ Set `AURELIA_STEAMWORKS_LOG=/path/to/file` to append the log to a file; otherwis
 - Exports `CreateInterface`, `Steam_BGetCallback`, `Steam_FreeLastCallback`, `Steam_GetAPICallResult`, `Steam_ReleaseThreadLocalMemory`, `Steam_IsKnownInterface` and `Steam_NotifyMissingInterface`.
 - `CreateInterface` serves `SteamClient007` to `SteamClient023`. Pipes, users, `GetISteam*` and `GetISteamGenericInterface` work; other client methods are no-ops or stubs.
 - Every other interface version with a slot table (or listed as known to Valve's client) gets an object whose methods are stubs. A stub returns 0 (false, null, `k_uAPICallInvalid`), so license checks fail closed, and logs `unimplemented: <version>::<method> (slot N)` once.
+- Stubs for methods that return a C string (per the `STRING_RETURNS` table in the ABI crate, from a sweep of the SDK headers) return an empty string, never NULL; a unit test calls every string slot of every table and checks this.
+- Proton's `lsteamclient` (`steamclient_init_registry`) is served: `GetSteamUILanguage` (Aurelia's language, `english` without a daemon), `GetAvailableGameLanguages` (PICS `supported_languages`, else the current language; IPC command 120), `BIsAppInstalled` and `GetAppInstallDir` for any app id from local appmanifests (BattlEye, EAC, voice and soundfont runtimes). `tests/proton_init.rs` replays that call sequence against a fake daemon.
 - Unknown versions return null and log `missing interface: <version>`.
 - Callbacks are queued per pipe and stay valid until `Steam_FreeLastCallback`. Finished API calls queue `SteamAPICallCompleted_t` (703) and are read with `Steam_GetAPICallResult` or `ISteamUtils::GetAPICallResult`, so both `SteamAPI_RunCallbacks` and manual dispatch work.
 

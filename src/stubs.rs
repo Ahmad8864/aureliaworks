@@ -1,5 +1,7 @@
 //! Fail-closed stubs per return class.
 
+use std::ffi::c_char;
+
 use aurelia_steamworks_abi::{Ret, Slot};
 
 use crate::guard::guard;
@@ -17,6 +19,7 @@ pub struct SteamIdRet(pub [u8; 8]);
 type IntFn = extern "C" fn(*const Iface) -> u64;
 type FloatFn = extern "C" fn(*const Iface) -> f64;
 type SteamIdFn = extern "C" fn(*const Iface) -> SteamIdRet;
+type StrFn = extern "C" fn(*const Iface) -> *const c_char;
 
 #[cfg(not(target_arch = "x86"))]
 extern "C" fn int_stub<const N: usize>(this: *const Iface) -> u64 {
@@ -39,6 +42,14 @@ extern "C" fn steam_id_stub<const N: usize>(this: *const Iface) -> SteamIdRet {
     guard("stub", SteamIdRet::default(), || {
         iface::report_stub(this, N, "returns an invalid CSteamID");
         SteamIdRet::default()
+    })
+}
+
+/// Empty string, never NULL.
+extern "C" fn str_stub<const N: usize>(this: *const Iface) -> *const c_char {
+    guard("stub", c"".as_ptr(), || {
+        iface::report_stub(this, N, "returns an empty string");
+        c"".as_ptr()
     })
 }
 
@@ -75,6 +86,7 @@ macro_rules! stub_table {
 const INT_STUBS: [[IntFn; 16]; 16] = stub_table!(int_stub);
 const FLOAT_STUBS: [[FloatFn; 16]; 16] = stub_table!(float_stub);
 const STEAM_ID_STUBS: [[SteamIdFn; 16]; 16] = stub_table!(steam_id_stub);
+const STR_STUBS: [[StrFn; 16]; 16] = stub_table!(str_stub);
 
 #[cfg(not(target_arch = "x86"))]
 fn int_slot(index: usize) -> Slot {
@@ -92,6 +104,7 @@ pub fn slot(index: usize, ret: Ret) -> Slot {
         Ret::Int => int_slot(index),
         Ret::Float => FLOAT_STUBS[index / 16][index % 16] as Slot,
         Ret::SteamId => STEAM_ID_STUBS[index / 16][index % 16] as Slot,
+        Ret::Str => STR_STUBS[index / 16][index % 16] as Slot,
     }
 }
 
@@ -317,7 +330,7 @@ mod tests {
     #[test]
     fn slots_are_distinct_per_class() {
         let mut seen = std::collections::HashSet::new();
-        for ret in [Ret::Int, Ret::Float, Ret::SteamId] {
+        for ret in [Ret::Int, Ret::Float, Ret::SteamId, Ret::Str] {
             assert!((0..STUB_SLOTS).all(|i| seen.insert(slot(i, ret) as usize)));
         }
     }
@@ -330,5 +343,9 @@ mod tests {
         let id: SteamIdFn = unsafe { std::mem::transmute(slot(2, Ret::SteamId)) };
         assert_eq!(float(obj), 0.0);
         assert_eq!(id(obj), SteamIdRet::default());
+        let text: StrFn = unsafe { std::mem::transmute(slot(5, Ret::Str)) };
+        let ptr = text(obj);
+        assert!(!ptr.is_null());
+        assert_eq!(unsafe { *ptr }, 0);
     }
 }
