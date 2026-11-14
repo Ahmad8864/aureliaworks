@@ -209,6 +209,8 @@ struct Cache {
     owner: usize,
     info: Option<CloudInfo>,
     listing: Vec<(String, u64)>,
+    /// Asked once per connection.
+    quota: Option<Option<Quota>>,
 }
 
 static CACHE: LazyLock<Mutex<Cache>> = LazyLock::new(Mutex::default);
@@ -244,6 +246,52 @@ pub fn info(pipe: HSteamPipe, user: HSteamUser) -> Option<CloudInfo> {
     };
     cache(&daemon).info = Some(info.clone());
     Some(info)
+}
+
+/// Steam's Cloud limits for the app.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Quota {
+    pub bytes: u64,
+    /// 0 when unset.
+    pub max_files: u32,
+}
+
+impl Quota {
+    pub fn parse(body: &[u8]) -> Option<Self> {
+        let mut f = Fields::new(body);
+        let quota = Self {
+            bytes: f.u64()?,
+            max_files: f.u32()?,
+        };
+        (quota.bytes > 0).then_some(quota)
+    }
+
+    /// Bytes left after `used`.
+    pub fn available(&self, used: u64) -> u64 {
+        self.bytes.saturating_sub(used)
+    }
+}
+
+/// Daemon's quota answer, cached.
+pub fn quota(pipe: HSteamPipe, user: HSteamUser) -> Option<Quota> {
+    let daemon = ipc::current()?;
+    if let Some(known) = cache(&daemon).quota {
+        return known;
+    }
+    let quota = match daemon.request(pipe, user, cmd::CLOUD_QUOTA, &[]) {
+        Ok(body) => Quota::parse(&body),
+        Err(e) => {
+            log::line(&format!("Cloud quota: {e}"));
+            None
+        }
+    };
+    cache(&daemon).quota = Some(quota);
+    quota
+}
+
+/// Bytes the game's files use.
+pub fn used_bytes(pipe: HSteamPipe, user: HSteamUser) -> u64 {
+    store(pipe, user).map_or(0, |s| s.list().iter().map(|(_, size)| size).sum())
 }
 
 /// Store for this game, if any.

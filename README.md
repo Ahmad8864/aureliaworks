@@ -32,12 +32,13 @@ Requests carry the app ID, pipe and user; replies and pushed messages (auth tick
 Ownership, DLC and app tickets come from the daemon, never from local files or guesses:
 
 - `ISteamUser`: `GetSteamID` (from the daemon's welcome), `BLoggedOn` (daemon status, cached 5 s), `RequestEncryptedAppTicket` / `GetEncryptedAppTicket` (Steam's encrypted ticket with the game's data; the call result is `EncryptedAppTicketResponse_t`).
-- `ISteamApps`: `BIsSubscribed` and `BIsSubscribedApp` are true only when the daemon returns a Steam ownership ticket for that app and account. `BIsDlcInstalled` additionally needs the DLC in the game's PICS DLC list with its depots installed (or none needed) and not disabled. `GetDLCCount` / `BGetDLCDataByIndex` list the PICS DLC with store names; `available` means the DLC has a store page. `GetCurrentGameLanguage`, `GetAppInstallDir` and `GetAppBuildId` come from Aurelia's appmanifest (language falls back to Aurelia's configured language).
+- `ISteamApps`: `BIsSubscribed` and `BIsSubscribedApp` are true only when the daemon returns a Steam ownership ticket for that app and account. `BIsDlcInstalled` additionally needs the DLC in the game's PICS DLC list with its depots installed (or none needed) and not disabled. `GetDLCCount` / `BGetDLCDataByIndex` list the PICS DLC with store names; `available` means the DLC has a store page. `GetCurrentGameLanguage`, `GetAppInstallDir`, `GetAppBuildId` and `GetCurrentBetaName` come from Aurelia's appmanifest (language falls back to Aurelia's configured language; the beta name is the manifest's `BetaKey`, and the call returns false on the public branch).
 - `ISteamApps::GetAppOwner` returns the family member who lent the game under Family Sharing, else the player. The daemon asks Steam's family group for the lender and appends the owner to the ownership ticket answer only when the request asks for it, so older libraries keep getting a bare ticket. Unknown owner, no license or no daemon return an invalid `CSteamID`.
 - `ISteamAppTicket::GetAppOwnershipTicketData` copies the Steam-signed ownership ticket and reports where the AppID, SteamID and signature sit.
 - `ISteamUtils`: `GetAppID`, `GetServerRealTime`, `GetIPCountry` (Steam's logon country), `IsOverlayEnabled` is always false.
 - `ISteamUtils` also says honestly what is missing: `IsSteamRunningOnSteamDeck` and `IsSteamInBigPictureMode` are false, and `RunFrame` does nothing (callbacks are pumped by `Steam_BGetCallback`).
-- `SteamInput006` and `SteamController008` have method tables but no Steam Input behind them, since controller remapping needs Valve's client. `Init` returns false, no controllers are connected, handles and origins are 0, strings are empty, and action data is all zeros, so games fall back to their own controller input.
+- `ISteamUtils::IsRunningOnSteamHardware` reports `k_ESteamHardwareTypeNone`.
+- `SteamInput006`, `SteamInput007` and `SteamController008` have method tables but no Steam Input behind them, since controller remapping needs Valve's client. `Init` returns false, no controllers are connected, handles and origins are 0, strings are empty, and action data is all zeros, so games fall back to their own controller input.
 
 Answers are cached per daemon connection, so per-frame checks don't reach Steam. When the connection is lost the cache is dropped and every call fails closed (false, 0, empty string, `k_EResultNoConnection`).
 
@@ -60,6 +61,8 @@ Build needs: cmake, perl, make and a C++17 compiler. Protobuf 3.21 (`protobuf-sr
 ## Steam Cloud (`ISteamRemoteStorage`)
 
 The file methods work on the app's Cloud folder that the daemon names (`<Steam>/userdata/<account>/<app>/remote`), the same folder Aurelia's launch sync downloads into before the game starts and uploads from after it exits. Conflicts are left to that sync, which never overwrites a diverged file and reports it instead.
+
+`GetQuota` reports the app's Cloud quota from PICS (`ufs/quota`) as the total and that quota minus the bytes in the Cloud folder as available. It returns false when the app has no quota or the daemon is unreachable; versions before 014 get the values clamped to `int32`.
 
 - Reads (`FileRead`, `FileExists`, `GetFileSize`, `GetFileTimestamp`, `GetFileCount`, `GetFileNameAndSize`) always work while the daemon has a session.
 - Writes are off by default. `FileWrite` succeeds only after `aurelia config steamworks-client --cloud-write on`; it writes atomically and new files are uploaded by the after-exit sync.

@@ -61,6 +61,7 @@ pub mod cmd {
     pub const SESSION_INFO: u8 = 8;
     /// Cloud folder and flags; 40-49 reserved.
     pub const CLOUD_INFO: u8 = 40;
+    pub const CLOUD_QUOTA: u8 = 41;
     /// Stats range is 30-39.
     pub const USER_STATS: u8 = 30;
     pub const STORE_STATS: u8 = 31;
@@ -639,6 +640,8 @@ pub struct AppInfo {
     /// Empty when not installed.
     pub install_dir: String,
     pub language: String,
+    /// Beta branch; empty for public.
+    pub beta: String,
 }
 
 impl AppInfo {
@@ -649,6 +652,8 @@ impl AppInfo {
             build_id: f.u32()?,
             install_dir: text(f.blob()?),
             language: text(f.blob()?),
+            // Older daemons stop here.
+            beta: f.blob().map(text).unwrap_or_default(),
         })
     }
 }
