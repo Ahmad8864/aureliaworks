@@ -159,6 +159,19 @@ extern "C" fn get_image_rgba(_this: *mut Iface, handle: i32, out: *mut u8, size:
     })
 }
 
+/// Not Valve's Deck client.
+extern "C" fn is_running_on_steam_deck(_this: *mut Iface) -> bool {
+    false
+}
+
+/// No Big Picture without Valve's client.
+extern "C" fn is_in_big_picture_mode(_this: *mut Iface) -> bool {
+    false
+}
+
+/// Callbacks come via `Steam_BGetCallback`.
+extern "C" fn run_frame(_this: *mut Iface) {}
+
 /// Implemented utils slot by name.
 pub fn method(name: &str) -> Option<Slot> {
     let slot = match name {
@@ -172,6 +185,9 @@ pub fn method(name: &str) -> Option<Slot> {
         "IsOverlayEnabled" => is_overlay_enabled as Slot,
         "GetImageSize" => get_image_size as Slot,
         "GetImageRGBA" => get_image_rgba as Slot,
+        "IsSteamRunningOnSteamDeck" => is_running_on_steam_deck as Slot,
+        "IsSteamInBigPictureMode" => is_in_big_picture_mode as Slot,
+        "RunFrame" => run_frame as Slot,
         _ => return None,
     };
     Some(slot)
@@ -186,6 +202,22 @@ mod tests {
     type Completed = extern "C" fn(*mut Iface, SteamApiCall, *mut bool) -> bool;
     type Reason = extern "C" fn(*mut Iface, SteamApiCall) -> i32;
     type Result = extern "C" fn(*mut Iface, SteamApiCall, *mut c_void, i32, i32, *mut bool) -> bool;
+
+    #[test]
+    fn deck_big_picture_and_run_frame() {
+        let this = std::ptr::null_mut();
+        assert!(!is_running_on_steam_deck(this));
+        assert!(!is_in_big_picture_mode(this));
+        run_frame(this);
+        for name in [
+            "IsSteamRunningOnSteamDeck",
+            "IsSteamInBigPictureMode",
+            "RunFrame",
+        ] {
+            assert!(slots("SteamUtils010").unwrap().contains(&name));
+            assert!(method(name).is_some(), "{name}");
+        }
+    }
 
     #[test]
     fn utils_resolve_calls_on_their_pipe() {
