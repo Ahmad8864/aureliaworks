@@ -75,6 +75,8 @@ pub mod cmd {
     pub const UGC_SUBSCRIBED: u8 = 73;
     pub const UGC_ITEM_STATE: u8 = 74;
     pub const UGC_DOWNLOAD: u8 = 75;
+    /// Avatars; 90-94 reserved.
+    pub const AVATAR: u8 = 90;
 }
 
 /// Cloud info flag bits.
