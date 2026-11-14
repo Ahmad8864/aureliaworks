@@ -169,7 +169,10 @@ fn lobbies() -> MutexGuard<'static, Lobbies> {
 
 /// Remember the game's pipe.
 pub fn note_pipe(pipe: HSteamPipe) {
-    PIPE.store(pipe, Ordering::SeqCst);
+    // Null interfaces must not redirect.
+    if pipe != 0 {
+        PIPE.store(pipe, Ordering::SeqCst);
+    }
 }
 
 fn post(id: i32, data: &[u8]) {

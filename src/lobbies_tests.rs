@@ -57,6 +57,8 @@ fn pushes_update_state_and_post_callbacks() {
     let pipe = state().create_pipe();
     state().connect_user(pipe);
     note_pipe(pipe);
+    // Null-interface calls keep the pipe.
+    request_data(0, 0, 1);
     on_push(push::DATA, &STATE);
     assert_eq!(data(1, "k").as_deref(), Some("v"));
     let mut joined = 1u64.to_le_bytes().to_vec();

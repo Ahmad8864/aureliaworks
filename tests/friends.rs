@@ -20,6 +20,8 @@ const ASKER: u64 = SID + 2;
 struct Seen {
     presence: Vec<Vec<(String, String)>>,
     urls: Vec<String>,
+    /// Status push sent once.
+    pushed: bool,
 }
 
 #[repr(C)]
@@ -107,7 +109,8 @@ fn serve(mut stream: UnixStream, seen: Arc<Mutex<Seen>>) {
         out.push(code);
         out.extend_from_slice(&reply);
         ipc::write_frame(&mut stream, frame::RESPONSE, &out).unwrap();
-        if command == cmd::FRIENDS {
+        // Refetches after the push; push once.
+        if command == cmd::FRIENDS && !std::mem::replace(&mut seen.lock().unwrap().pushed, true) {
             // Pal changed status.
             let mut change = vec![100];
             change.extend_from_slice(&PAL.to_le_bytes());
