@@ -130,7 +130,7 @@ pub mod hooks {
     /// # Safety
     /// `data` holds `size` bytes.
     #[unsafe(no_mangle)]
-    pub unsafe extern "C" fn AureliaSteamworks_TestPostCallback(
+    pub unsafe extern "C" fn Aureliaworks_TestPostCallback(
         pipe: HSteamPipe,
         id: c_int,
         data: *const u8,
@@ -144,14 +144,14 @@ pub mod hooks {
     }
 
     #[unsafe(no_mangle)]
-    pub extern "C" fn AureliaSteamworks_TestStartCall(pipe: HSteamPipe) -> SteamApiCall {
+    pub extern "C" fn Aureliaworks_TestStartCall(pipe: HSteamPipe) -> SteamApiCall {
         guard("TestStartCall", 0, || state().start_call(pipe))
     }
 
     /// # Safety
     /// `data` holds `size` bytes.
     #[unsafe(no_mangle)]
-    pub unsafe extern "C" fn AureliaSteamworks_TestFinishCall(
+    pub unsafe extern "C" fn Aureliaworks_TestFinishCall(
         call: SteamApiCall,
         id: c_int,
         data: *const u8,

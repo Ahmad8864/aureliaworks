@@ -71,7 +71,7 @@ fn needs_only_system_libraries_and_exports_steam_symbols() {
     // Test builds add their hooks.
     let extra: Vec<&&str> = exported
         .iter()
-        .filter(|s| !steam.contains(*s) && !s.starts_with("AureliaSteamworks_Test"))
+        .filter(|s| !steam.contains(*s) && !s.starts_with("Aureliaworks_Test"))
         .collect();
     assert!(extra.is_empty(), "unexpected exports {extra:?}");
     assert!(steam.is_subset(&exported));

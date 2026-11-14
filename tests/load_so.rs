@@ -42,9 +42,9 @@ fn loaded_so_serves_pipes_users_and_callbacks() {
     let is_known: IsKnown = lib.sym("Steam_IsKnownInterface");
     let notify: NotifyMissing = lib.sym("Steam_NotifyMissingInterface");
     let release_tls: ReleaseTls = lib.sym("Steam_ReleaseThreadLocalMemory");
-    let post: PostCallback = lib.sym("AureliaSteamworks_TestPostCallback");
-    let start: StartCall = lib.sym("AureliaSteamworks_TestStartCall");
-    let finish: FinishCall = lib.sym("AureliaSteamworks_TestFinishCall");
+    let post: PostCallback = lib.sym("Aureliaworks_TestPostCallback");
+    let start: StartCall = lib.sym("Aureliaworks_TestStartCall");
+    let finish: FinishCall = lib.sym("Aureliaworks_TestFinishCall");
 
     let version = CString::new("SteamClient020").unwrap();
     let mut rc = -1;
