@@ -134,6 +134,10 @@ fn callback_layouts() {
     assert_eq!(&a[9..12], b"xxx");
     assert_eq!(a[9 + 127], 0, "name NUL-terminated");
     assert_eq!(&a[140..], &[0; 8]);
+    let p = progress_bytes(480, "ACH_A", 3, 10);
+    assert_eq!(&p[9..15], b"ACH_A\0");
+    assert_eq!(&p[140..144], &3u32.to_le_bytes());
+    assert_eq!(&p[144..], &10u32.to_le_bytes());
 }
 
 #[test]
