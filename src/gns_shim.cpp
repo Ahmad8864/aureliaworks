@@ -2,6 +2,9 @@
 
 #include <cstdint>
 #include <cstring>
+#include <atomic>
+#include <map>
+#include <mutex>
 
 #include <steam/isteamnetworkingmessages.h>
 #include <steam/isteamnetworkingsockets.h>
@@ -65,6 +68,54 @@ public:
 			send(id, msg, (int32_t)len);
 	}
 };
+
+// Legacy ISteamNetworking callbacks wanted.
+static std::atomic<bool> g_legacy{false};
+static const int32_t P2P_SESSION_REQUEST = 1202;
+static const int32_t P2P_SESSION_CONNECT_FAIL = 1203;
+static const uint8_t P2P_ERROR_TIMEOUT = 4;
+
+static void session_request(SteamNetworkingMessagesSessionRequest_t *info) {
+	forward(info);
+	uint64_t peer = info ? info->m_identityRemote.GetSteamID64() : 0;
+	if (g_post && g_legacy && peer)
+		g_post(P2P_SESSION_REQUEST, &peer, (int32_t)sizeof(peer));
+}
+
+static void session_failed(SteamNetworkingMessagesSessionFailed_t *info) {
+	forward(info);
+	uint64_t peer = info ? info->m_info.m_identityRemote.GetSteamID64() : 0;
+	if (!g_post || !g_legacy || !peer)
+		return;
+	// SteamID then error: 9 bytes.
+	uint8_t data[9];
+	std::memcpy(data, &peer, sizeof(peer));
+	data[8] = P2P_ERROR_TIMEOUT;
+	g_post(P2P_SESSION_CONNECT_FAIL, data, (int32_t)sizeof(data));
+}
+
+// Messages read ahead per channel.
+static std::mutex g_pending_lock;
+static std::map<int, SteamNetworkingMessage_t *> g_pending;
+
+static SteamNetworkingIdentity steam_identity(uint64_t steam_id) {
+	SteamNetworkingIdentity identity;
+	identity.Clear();
+	identity.SetSteamID64(steam_id);
+	return identity;
+}
+
+// Next message on `channel`, kept pending.
+static SteamNetworkingMessage_t *peek(ISteamNetworkingMessages *msgs, int channel) {
+	auto it = g_pending.find(channel);
+	if (it != g_pending.end())
+		return it->second;
+	SteamNetworkingMessage_t *msg = nullptr;
+	if (msgs->ReceiveMessagesOnChannel(channel, &msg, 1) != 1 || !msg)
+		return nullptr;
+	g_pending[channel] = msg;
+	return msg;
+}
 
 extern "C" {
 
@@ -139,10 +190,8 @@ aurelia_gns_init(uint64_t steam_id, AureliaPost post, char *err, int32_t err_len
 		forward<SteamNetAuthenticationStatus_t>);
 	utils->SetGlobalCallback_SteamRelayNetworkStatusChanged(
 		forward<SteamRelayNetworkStatus_t>);
-	utils->SetGlobalCallback_MessagesSessionRequest(
-		forward<SteamNetworkingMessagesSessionRequest_t>);
-	utils->SetGlobalCallback_MessagesSessionFailed(
-		forward<SteamNetworkingMessagesSessionFailed_t>);
+	utils->SetGlobalCallback_MessagesSessionRequest(session_request);
+	utils->SetGlobalCallback_MessagesSessionFailed(session_failed);
 	return true;
 }
 
@@ -160,6 +209,83 @@ __attribute__((visibility("hidden"))) void *aurelia_gns_messages() {
 
 __attribute__((visibility("hidden"))) void aurelia_gns_run_callbacks() {
 	SteamNetworkingSockets_LibV12()->RunCallbacks();
+}
+
+// Legacy P2P over ISteamNetworkingMessages.
+
+__attribute__((visibility("hidden"))) void aurelia_p2p_enable() { g_legacy = true; }
+
+__attribute__((visibility("hidden"))) bool aurelia_p2p_send(void *messages, uint64_t peer,
+							   const void *data, uint32_t len,
+							   int32_t flags, int32_t channel) {
+	auto *msgs = static_cast<ISteamNetworkingMessages *>(messages);
+	SteamNetworkingIdentity identity = steam_identity(peer);
+	return msgs->SendMessageToUser(identity, data, len, flags, channel) == k_EResultOK;
+}
+
+__attribute__((visibility("hidden"))) bool
+aurelia_p2p_available(void *messages, int32_t channel, uint32_t *size) {
+	std::lock_guard<std::mutex> lock(g_pending_lock);
+	SteamNetworkingMessage_t *msg =
+		peek(static_cast<ISteamNetworkingMessages *>(messages), channel);
+	if (!msg)
+		return false;
+	if (size)
+		*size = (uint32_t)msg->m_cbSize;
+	return true;
+}
+
+// Truncates to `cap`, reports full size.
+__attribute__((visibility("hidden"))) bool aurelia_p2p_read(void *messages, int32_t channel,
+							   void *dest, uint32_t cap,
+							   uint32_t *size, uint64_t *peer) {
+	std::lock_guard<std::mutex> lock(g_pending_lock);
+	SteamNetworkingMessage_t *msg =
+		peek(static_cast<ISteamNetworkingMessages *>(messages), channel);
+	if (!msg)
+		return false;
+	g_pending.erase(channel);
+	uint32_t full = (uint32_t)msg->m_cbSize;
+	if (dest && cap)
+		std::memcpy(dest, msg->m_pData, full < cap ? full : cap);
+	if (size)
+		*size = full;
+	if (peer)
+		*peer = msg->m_identityPeer.GetSteamID64();
+	msg->Release();
+	return true;
+}
+
+__attribute__((visibility("hidden"))) bool aurelia_p2p_accept(void *messages, uint64_t peer) {
+	auto *msgs = static_cast<ISteamNetworkingMessages *>(messages);
+	return msgs->AcceptSessionWithUser(steam_identity(peer));
+}
+
+__attribute__((visibility("hidden"))) bool aurelia_p2p_close(void *messages, uint64_t peer,
+							    int32_t channel) {
+	auto *msgs = static_cast<ISteamNetworkingMessages *>(messages);
+	SteamNetworkingIdentity identity = steam_identity(peer);
+	if (channel < 0)
+		return msgs->CloseSessionWithUser(identity);
+	return msgs->CloseChannelWithUser(identity, channel);
+}
+
+// Session state, legacy fields out.
+__attribute__((visibility("hidden"))) bool
+aurelia_p2p_state(void *messages, uint64_t peer, int32_t *state, int32_t *queued,
+		  uint32_t *ip, uint16_t *port) {
+	auto *msgs = static_cast<ISteamNetworkingMessages *>(messages);
+	SteamNetConnectionInfo_t info;
+	SteamNetConnectionRealTimeStatus_t status;
+	std::memset(&info, 0, sizeof(info));
+	std::memset(&status, 0, sizeof(status));
+	ESteamNetworkingConnectionState st =
+		msgs->GetSessionConnectionInfo(steam_identity(peer), &info, &status);
+	*state = (int32_t)st;
+	*queued = status.m_cbPendingReliable + status.m_cbPendingUnreliable;
+	*ip = info.m_addrRemote.GetIPv4();
+	*port = info.m_addrRemote.m_port;
+	return st != k_ESteamNetworkingConnectionState_None;
 }
 
 // Test helpers below.

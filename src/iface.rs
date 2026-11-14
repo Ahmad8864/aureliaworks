@@ -66,6 +66,8 @@ fn implemented(version: &str, method: &str) -> Option<Slot> {
         apps::ticket_method(method)
     } else if version.starts_with("STEAMREMOTESTORAGE_INTERFACE_VERSION") {
         remote_storage::method(method)
+    } else if matches!(version, "SteamNetworking005" | "SteamNetworking006") {
+        crate::p2p::method(method)
     } else if version == "SteamMatchMaking009" {
         matchmaking::method(method)
     } else if version.starts_with("STEAMUSERSTATS_INTERFACE_VERSION") {
@@ -124,8 +126,8 @@ pub fn networking_warning(version: &str) -> Option<String> {
         version.starts_with("SteamNetworking") && !version.starts_with("SteamNetworkingUtils");
     networking.then(|| {
         format!(
-            "game created {version}: Steam networking (SDR and P2P) is not \
-             supported yet, so its multiplayer may not connect"
+            "game created {version}: no Steam Datagram Relay, P2P only \
+             over direct or ICE paths, so its multiplayer may not connect"
         )
     })
 }
