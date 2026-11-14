@@ -101,7 +101,7 @@ pub unsafe extern "C" fn Steam_IsKnownInterface(version: *const c_char) -> bool 
         if !known {
             log::once(
                 &format!("missing:{version}"),
-                &format!("missing interface: {version}"),
+                &crate::log::missing(&version),
             );
         }
         known
@@ -117,7 +117,7 @@ pub unsafe extern "C" fn Steam_NotifyMissingInterface(pipe: HSteamPipe, version:
         let version = unsafe { iface::c_str(version) }.unwrap_or_default();
         log::once(
             &format!("notify:{version}"),
-            &format!("game reports missing interface: {version} (pipe {pipe})"),
+            &crate::log::reported_missing(&version, pipe),
         );
     })
 }

@@ -131,8 +131,9 @@ pub fn networking_warning(version: &str) -> Option<String> {
         version.starts_with("SteamNetworking") && !version.starts_with("SteamNetworkingUtils");
     networking.then(|| {
         format!(
-            "game created {version}: no Steam Datagram Relay, P2P only \
-             over direct or ICE paths, so its multiplayer may not connect"
+            "{}{version}: no Steam Datagram Relay, P2P only \
+             over direct or ICE paths, so its multiplayer may not connect",
+            log::marker::NETWORKING
         )
     })
 }
@@ -143,10 +144,7 @@ pub fn object(version: &str, pipe: HSteamPipe, user: HSteamUser) -> *mut c_void 
         log::once(&format!("networking:{version}"), &warning);
     }
     let Some(version) = intern(version) else {
-        log::once(
-            &format!("missing:{version}"),
-            &format!("missing interface: {version}"),
-        );
+        log::once(&format!("missing:{version}"), &log::missing(version));
         return std::ptr::null_mut();
     };
     let mut reg = REGISTRY.lock().unwrap_or_else(|e| e.into_inner());
