@@ -9,6 +9,7 @@ pub mod exports;
 mod friends;
 mod guard;
 mod iface;
+mod invites;
 pub mod ipc;
 mod licensing;
 mod lobbies;

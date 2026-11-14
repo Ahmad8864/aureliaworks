@@ -103,6 +103,12 @@ Games that cannot finish a purchase this way:
 
 Struct sizes follow the interface version, because `SteamUGCQueryCompleted_t`, `SteamUGCDetails_t` and `ItemInstalled_t` grew over SDK releases. Versions without a verified layout (001 to 003, 011, 019) stay stubs. Publishing is not implemented yet.
 
+## Invites and joining
+
+`ISteamFriends::InviteUserToGame` sends a real Steam game invite through the daemon (`CMsgClientInviteToGame`), and `ISteamMatchmaking::InviteUserToLobby` sends a lobby invite (`CMsgClientMMSInviteToLobby`). Both return false without a daemon or when Steam's side fails.
+
+`aurelia join <friend>` is the "Join Game" button: it uses `--lobby`/`--connect` if given, else the friend's lobby, else the `connect` key of their rich presence. When the game already runs with the stand-in, the daemon pushes the request and the game gets `GameLobbyJoinRequested_t` or `GameRichPresenceJoinRequested_t`; otherwise Aurelia starts it with `+connect_lobby <id>` or the connect string as arguments.
+
 ## Tests
 
 `cargo test` (add `--features networking` for the GNS tests) runs the unit tests, `tests/friends.rs` (roster, rich presence and overlay fallback against a scripted fake daemon), `tests/auth_tickets.rs` (session and web API tickets, verdicts, failures and cancels against a scripted fake daemon), `tests/licensing.rs` (every licensing call against a scripted fake daemon: owned, not owned and after the daemon hangs up), and `tests/load_so.rs`, which builds the cdylib with the `test-hooks` feature, loads it with `dlopen` the way `lsteamclient` does, creates a pipe and user through the `SteamClient020` vtable and receives a queued callback and a call result. The `test-hooks` feature adds `AureliaSteamworks_Test*` exports to queue callbacks; never ship a build with it.
