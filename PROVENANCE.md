@@ -20,5 +20,9 @@ Every declaration in the `aurelia-steamworks-abi` crate (`abi/src/lib.rs`) is wr
 | Ownership ticket layout: u32 body length at 0, SteamID at 8, AppID at 16, 128-byte signature after the body; `GetAppOwnershipTicketData` reports those offsets | Aurelia `src/steam_client/ticket_cache.rs` (verifies Steam's RSA signature over the body) |
 | `EResult` values 1 (OK), 2 (Fail), 3 (NoConnection) | gbe_fork `sdk/steam/steamclientpublic.h` |
 | `ISteamUtils` `IsAPICallCompleted`, `GetAPICallFailureReason`, `GetAPICallResult` parameters, and `ESteamAPICallFailure` values | gbe_fork `sdk/steam/isteamutils<NNN>.h` |
+| Method order for `SteamMatchMaking009`; `GetLobbyByIndex`, `GetLobbyMemberByIndex` and `GetLobbyOwner` return `CSteamID`; `CSteamID` parameters are passed as one 64-bit value | gbe_fork `sdk/steam/isteammatchmaking.h` (version define `SteamMatchMaking009`), names and types only, extracted with a script |
+| `LobbyEnter_t` (504, 20 bytes), `LobbyDataUpdate_t` (505, 20), `LobbyChatUpdate_t` (506, 28), `LobbyChatMsg_t` (507, 24), `LobbyMatchList_t` (510, 4), `LobbyCreated_t` (513, 12; `m_ulSteamIDLobby` at 4): ids, sizes and field offsets | A C++ probe compiled against gbe_fork `sdk/steam` headers with `g++` and `g++ -m32`; both architectures agree |
+| `EChatMemberStateChange` Entered 1 / Left 2, `EChatEntryType` ChatMsg 1, `EChatRoomEnterResponse` Success 1, `ELobbyComparison` and `ELobbyType` values | The same probe |
+| Lobby list filter types (string 0, numerical 1, slots 2, near value 3, distance 4) on the CM wire | SteamKit2 `SteamMatchmaking` handler (`ELobbyFilterType`) |
 
 When adding an interface, add a row here.

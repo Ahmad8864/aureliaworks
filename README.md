@@ -35,6 +35,10 @@ Ownership, DLC and app tickets come from the daemon, never from local files or g
 
 Answers are cached per daemon connection, so per-frame checks don't reach Steam. When the connection is lost the cache is dropped and every call fails closed (false, 0, empty string, `k_EResultNoConnection`).
 
+## Lobbies (`ISteamMatchmaking`)
+
+`SteamMatchMaking009` lobbies are real Steam lobbies: the daemon sends the CM matchmaking messages for create, join, leave, list (with string, numerical, near-value, slots and distance filters and a result count), lobby and member data, and chat. Steam's lobby data, member join/leave and chat broadcasts come back as `LobbyDataUpdate_t`, `LobbyChatUpdate_t` and `LobbyChatMsg_t`; `CreateLobby`, `JoinLobby` and `RequestLobbyList` finish as call results (`LobbyCreated_t`, `LobbyEnter_t`, `LobbyMatchList_t`), and a created lobby also posts `LobbyEnter_t`. Only the owner can change lobby data, type or member limit. Lobbies the game is in are left when it disconnects. Favorites, invites, game-server info, owner transfer, linked lobbies, older interface versions and the server browser (`ISteamMatchmakingServers`) are not implemented yet.
+
 ## Tests
 
 `cargo test` runs the unit tests, `tests/licensing.rs` (every licensing call against a scripted fake daemon: owned, not owned and after the daemon hangs up), and `tests/load_so.rs`, which builds the cdylib with the `test-hooks` feature, loads it with `dlopen` the way `lsteamclient` does, creates a pipe and user through the `SteamClient020` vtable and receives a queued callback and a call result. The `test-hooks` feature adds `AureliaSteamworks_Test*` exports to queue callbacks; never ship a build with it.
