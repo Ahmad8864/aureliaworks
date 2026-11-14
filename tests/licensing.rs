@@ -80,6 +80,7 @@ fn answer(script: &Script, app: u32, command: u8, body: &[u8]) -> Option<(u8, Ve
                 out.extend_from_slice(&77u32.to_le_bytes());
                 ipc::put_blob(&mut out, b"/games/Spacewar");
                 ipc::put_blob(&mut out, b"german");
+                ipc::put_blob(&mut out, b"experimental");
             } else {
                 out.extend_from_slice(&0u32.to_le_bytes());
                 ipc::put_blob(&mut out, b"");
@@ -271,6 +272,15 @@ impl Session {
         unsafe { self.apps.slot::<IntFn>("GetAppBuildId")(self.apps.this) }
     }
 
+    fn beta(&self) -> (bool, String) {
+        type BetaFn = unsafe extern "C" fn(*mut c_void, *mut c_char, c_int) -> bool;
+        let mut buf = [0 as c_char; 32];
+        let f = self.apps.slot::<BetaFn>("GetCurrentBetaName");
+        let on = unsafe { f(self.apps.this, buf.as_mut_ptr(), 32) };
+        let s = unsafe { CStr::from_ptr(buf.as_ptr()) };
+        (on, s.to_string_lossy().into_owned())
+    }
+
     fn ticket_data(&self, app: u32, cap: u32) -> (u32, [u32; 4], Vec<u8>) {
         let mut buf = vec![0u8; 512];
         let mut at = [0u32; 4];
@@ -432,6 +442,7 @@ fn owned_not_owned_and_daemon_down() {
     assert_eq!(s.install_dir(APP), (16, "/games/Spacewar".into()));
     assert_eq!(s.install_dir(70), (0, String::new()), "not installed");
     assert_eq!(s.build_id(), 77);
+    assert_eq!(s.beta(), (true, "experimental".into()));
     assert_eq!(s.app_id(), APP);
     assert!(s.server_time() >= TIME);
     assert_eq!(s.country(), "DE");
@@ -453,6 +464,7 @@ fn owned_not_owned_and_daemon_down() {
     assert_eq!(s.language(), "");
     assert_eq!(s.install_dir(APP).0, 0);
     assert_eq!(s.build_id(), 0);
+    assert_eq!(s.beta(), (false, String::new()));
     assert_eq!(s.app_id(), 0);
     assert_eq!(s.server_time(), 0);
     assert_eq!(s.country(), "");

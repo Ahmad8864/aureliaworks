@@ -172,6 +172,11 @@ extern "C" fn is_in_big_picture_mode(_this: *mut Iface) -> bool {
 /// Callbacks come via `Steam_BGetCallback`.
 extern "C" fn run_frame(_this: *mut Iface) {}
 
+/// `k_ESteamHardwareTypeNone`: not Valve hardware.
+extern "C" fn running_on_steam_hardware(_this: *mut Iface) -> i32 {
+    0
+}
+
 /// Implemented utils slot by name.
 pub fn method(name: &str) -> Option<Slot> {
     let slot = match name {
@@ -188,6 +193,7 @@ pub fn method(name: &str) -> Option<Slot> {
         "IsSteamRunningOnSteamDeck" => is_running_on_steam_deck as Slot,
         "IsSteamInBigPictureMode" => is_in_big_picture_mode as Slot,
         "RunFrame" => run_frame as Slot,
+        "IsRunningOnSteamHardware" => running_on_steam_hardware as Slot,
         _ => return None,
     };
     Some(slot)
@@ -209,6 +215,13 @@ mod tests {
         assert!(!is_running_on_steam_deck(this));
         assert!(!is_in_big_picture_mode(this));
         run_frame(this);
+        assert_eq!(running_on_steam_hardware(this), 0);
+        assert!(
+            slots("SteamUtils011")
+                .unwrap()
+                .contains(&"IsRunningOnSteamHardware")
+        );
+        assert!(method("IsRunningOnSteamHardware").is_some());
         for name in [
             "IsSteamRunningOnSteamDeck",
             "IsSteamInBigPictureMode",

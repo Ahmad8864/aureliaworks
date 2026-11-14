@@ -120,6 +120,20 @@ extern "C" fn app_build_id(this: *mut Iface) -> c_int {
     })
 }
 
+/// Appmanifest beta; false for public.
+extern "C" fn current_beta_name(this: *mut Iface, out: *mut c_char, cap: c_int) -> bool {
+    guard("GetCurrentBetaName", false, || {
+        let (pipe, user) = pipe_user(this);
+        let beta = licensing::app_info(pipe, user, licensing::app_id())
+            .map(|i| i.beta)
+            .unwrap_or_default();
+        let cap = usize::try_from(cap).unwrap_or(0);
+        // SAFETY: caller passes `cap` bytes.
+        unsafe { licensing::copy_c_string(&beta, out, cap) };
+        !beta.is_empty()
+    })
+}
+
 /// Family Sharing lender, else us.
 extern "C" fn app_owner(this: *mut Iface) -> SteamIdRet {
     guard("GetAppOwner", SteamIdRet::default(), || {
@@ -142,6 +156,7 @@ pub fn method(name: &str) -> Option<Slot> {
         "GetAvailableGameLanguages" => available_game_languages as Slot,
         "BIsAppInstalled" => is_app_installed as Slot,
         "GetAppBuildId" => app_build_id as Slot,
+        "GetCurrentBetaName" => current_beta_name as Slot,
         "GetAppOwner" => app_owner as Slot,
         _ => return None,
     };
@@ -222,6 +237,9 @@ mod tests {
         assert!(lang.is_empty());
         assert_eq!(app_install_dir(this, 480, name.as_mut_ptr(), 4), 0);
         assert_eq!(app_build_id(this), 0);
+        let mut beta = [b'x' as c_char; 8];
+        assert!(!current_beta_name(this, beta.as_mut_ptr(), 8));
+        assert_eq!(beta[0], 0, "empty when unknown");
         let mut buf = [0u8; 256];
         let mut at = [9u32; 4];
         let [a, b, c, d] = &mut at;

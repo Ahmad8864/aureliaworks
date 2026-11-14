@@ -83,12 +83,21 @@ fn wire_parsers() {
 
     // Same bytes as the daemon tests.
     let info = [5, 0, 0, 0, 2, 0, 0, 0, b'/', b'g', 2, 0, 0, 0, b'd', b'e'];
+    let old = AppInfo {
+        build_id: 5,
+        install_dir: "/g".into(),
+        language: "de".into(),
+        beta: String::new(),
+    };
+    assert_eq!(AppInfo::parse(&info), Some(old.clone()), "older daemon");
+    // Current daemon: trailing beta blob.
+    let mut with_beta = info.to_vec();
+    with_beta.extend_from_slice(&[1, 0, 0, 0, b'b']);
     assert_eq!(
-        AppInfo::parse(&info),
+        AppInfo::parse(&with_beta),
         Some(AppInfo {
-            build_id: 5,
-            install_dir: "/g".into(),
-            language: "de".into(),
+            beta: "b".into(),
+            ..old
         })
     );
     assert_eq!(

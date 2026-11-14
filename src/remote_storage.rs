@@ -143,8 +143,64 @@ extern "C" fn set_cloud_enabled(_this: *mut Iface, enabled: bool) {
     })
 }
 
+/// Total and free bytes, if known.
+fn quota_of(this: *mut Iface) -> Option<(u64, u64)> {
+    let (pipe, user) = pipe_user(this);
+    let quota = cloud::quota(pipe, user)?;
+    let used = cloud::used_bytes(pipe, user);
+    Some((quota.bytes, quota.available(used)))
+}
+
+/// Writes through nullable pointers.
+fn put<T>(out: *mut T, value: T) {
+    if !out.is_null() {
+        // SAFETY: caller passes valid pointer.
+        unsafe { out.write(value) };
+    }
+}
+
+extern "C" fn get_quota(this: *mut Iface, total: *mut u64, available: *mut u64) -> bool {
+    guard("GetQuota", false, || {
+        let Some((t, a)) = quota_of(this) else {
+            return false;
+        };
+        put(total, t);
+        put(available, a);
+        true
+    })
+}
+
+/// Before 014: `int32` outputs, clamped.
+extern "C" fn get_quota_i32(this: *mut Iface, total: *mut i32, available: *mut i32) -> bool {
+    guard("GetQuota", false, || {
+        let Some((t, a)) = quota_of(this) else {
+            return false;
+        };
+        let clamp = |v: u64| i32::try_from(v).unwrap_or(i32::MAX);
+        put(total, clamp(t));
+        put(available, clamp(a));
+        true
+    })
+}
+
+/// Number of a storage version.
+fn version_number(version: &str) -> u32 {
+    version
+        .trim_start_matches("STEAMREMOTESTORAGE_INTERFACE_VERSION")
+        .parse()
+        .unwrap_or(0)
+}
+
 /// Implemented remote storage slot.
-pub fn method(name: &str) -> Option<Slot> {
+pub fn method(version: &str, name: &str) -> Option<Slot> {
+    if name == "GetQuota" {
+        let wide = version_number(version) >= 14;
+        return Some(if wide {
+            get_quota as Slot
+        } else {
+            get_quota_i32 as Slot
+        });
+    }
     let slot = match name {
         "FileWrite" => file_write as Slot,
         "FileRead" => file_read as Slot,
@@ -202,8 +258,32 @@ mod tests {
                 "GetFileNameAndSize",
             ] {
                 assert!(names.contains(&needed), "{version} {needed}");
-                assert!(method(needed).is_some());
+                assert!(method(&version, needed).is_some());
+            }
+            if names.contains(&"GetQuota") {
+                let slot = method(&version, "GetQuota").unwrap() as usize;
+                let wide = get_quota as Slot as usize;
+                assert_eq!(slot == wide, n >= 14, "{version}");
             }
         }
+    }
+
+    #[test]
+    fn quota_without_daemon_is_unknown() {
+        let this = std::ptr::null_mut();
+        let (mut t, mut a) = (7u64, 7u64);
+        assert!(!get_quota(this, &mut t, &mut a));
+        let (mut t32, mut a32) = (7i32, 7i32);
+        assert!(!get_quota_i32(this, &mut t32, &mut a32));
+        assert_eq!((t, a, t32, a32), (7, 7, 7, 7));
+    }
+
+    #[test]
+    fn quota_math() {
+        let q = cloud::Quota::parse(&[0, 0xCA, 0x9A, 0x3B, 0, 0, 0, 0, 0xE8, 3, 0, 0]).unwrap();
+        assert_eq!((q.bytes, q.max_files), (1_000_000_000, 1000));
+        assert_eq!(q.available(400), 999_999_600);
+        assert_eq!(q.available(u64::MAX), 0);
+        assert!(cloud::Quota::parse(&[0; 12]).is_none(), "zero is unknown");
     }
 }

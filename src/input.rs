@@ -133,7 +133,7 @@ mod tests {
 
     #[test]
     fn every_slot_implemented() {
-        for version in ["SteamInput006", "SteamController008"] {
+        for version in ["SteamInput006", "SteamInput007", "SteamController008"] {
             for name in slots(version).unwrap() {
                 assert!(method(name).is_some(), "{version}::{name}");
             }

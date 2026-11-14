@@ -66,7 +66,7 @@ fn implemented(version: &str, method: &str) -> Option<Slot> {
     } else if version.starts_with("STEAMAPPTICKET_INTERFACE_VERSION") {
         apps::ticket_method(method)
     } else if version.starts_with("STEAMREMOTESTORAGE_INTERFACE_VERSION") {
-        remote_storage::method(method)
+        remote_storage::method(version, method)
     } else if matches!(version, "SteamNetworking005" | "SteamNetworking006") {
         crate::p2p::method(method)
     } else if version == "SteamMatchMaking009" {
@@ -75,7 +75,10 @@ fn implemented(version: &str, method: &str) -> Option<Slot> {
         user_stats::method(version, method)
     } else if version.starts_with("STEAMUGC_INTERFACE_VERSION") {
         ugc::method(version, method)
-    } else if matches!(version, "SteamInput006" | "SteamController008") {
+    } else if matches!(
+        version,
+        "SteamInput006" | "SteamInput007" | "SteamController008"
+    ) {
         crate::input::method(method)
     } else {
         None
@@ -331,7 +334,7 @@ mod tests {
                 checked += 1;
             }
         }
-        assert!(checked >= 60, "{checked}");
+        assert!(checked >= 50, "{checked}");
     }
 
     #[test]

@@ -30,6 +30,11 @@ fn serve(mut stream: UnixStream, dir: PathBuf, flags: u8) {
                 ipc::put_blob(&mut body, dir.to_str().unwrap().as_bytes());
                 (status::OK, body)
             }
+            cmd::CLOUD_QUOTA => {
+                let mut body = 1_000u64.to_le_bytes().to_vec();
+                body.extend_from_slice(&10u32.to_le_bytes());
+                (status::OK, body)
+            }
             _ => (status::UNSUPPORTED, Vec::new()),
         };
         let mut out = id.to_le_bytes().to_vec();
@@ -138,6 +143,24 @@ fn game_writes_lists_and_reads_cloud_files() {
             ("saves/slot1.sav".to_string(), 8),
         ]
     );
+    // Quota: PICS total minus folder.
+    type Quota64 = unsafe extern "C" fn(*mut c_void, *mut u64, *mut u64) -> bool;
+    let (mut total, mut free) = (0u64, 0u64);
+    let quota = storage.slot::<Quota64>("GetQuota");
+    assert!(unsafe { quota(this, &mut total, &mut free) });
+    assert_eq!((total, free), (1_000, 1_000 - 14));
+    let old = CString::new("STEAMREMOTESTORAGE_INTERFACE_VERSION012").unwrap();
+    let this12 = unsafe { get(client.this, user, pipe, old.as_ptr()) };
+    let storage12 = Object {
+        this: this12,
+        version: "STEAMREMOTESTORAGE_INTERFACE_VERSION012",
+    };
+    type Quota32 = unsafe extern "C" fn(*mut c_void, *mut i32, *mut i32) -> bool;
+    let (mut t32, mut f32_) = (0i32, 0i32);
+    let quota12 = storage12.slot::<Quota32>("GetQuota");
+    assert!(unsafe { quota12(this12, &mut t32, &mut f32_) });
+    assert_eq!((t32, f32_), (1_000, 986));
+
     // Deletes would not reach Steam.
     assert!(!unsafe { storage.slot::<NameFn>("FileDelete")(this, name.as_ptr()) });
     assert!(remote.join("saves/slot1.sav").exists());
