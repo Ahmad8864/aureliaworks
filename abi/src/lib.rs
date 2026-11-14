@@ -5681,6 +5681,9 @@ mod tests {
             }
         }
         assert_eq!(tableless_return_kind("SteamUtils001", 3), Ret::Int);
+        // Public 004 layout: bool `SetEmail`.
+        assert_eq!(tableless_return_kind("SteamUser004", 15), Ret::Int);
+        assert_eq!(tableless_return_kind("SteamUser004", 25), Ret::Int);
         assert_eq!(tableless_return_kind("SteamVideo999", 0), Ret::Int);
     }
 
