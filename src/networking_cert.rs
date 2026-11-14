@@ -73,6 +73,7 @@ pub fn step(
         Ok(reply) => match install(&reply.signed) {
             Ok(()) => {
                 *failures = 0;
+                crate::log::ticket(crate::log::ticket_kind::CERT, crate::log::marker::TICKET_OK);
                 crate::log::line(&format!(
                     "networking certificate installed, expires {}",
                     reply.expiry
@@ -81,12 +82,18 @@ pub fn step(
             }
             Err(e) => {
                 crate::log::line(&format!("GNS refused the networking certificate: {e}"));
+                crate::log::ticket(crate::log::ticket_kind::CERT, &format!("failed: {e}"));
                 None
             }
         },
         Err(Error::Unsupported | Error::Disconnected) => None,
         Err(e) => {
             crate::log::line(&format!("networking certificate unavailable: {e}"));
+            let outcome = match &e {
+                Error::Failed(why) => format!("refused: {why}"),
+                other => format!("failed: {other}"),
+            };
+            crate::log::ticket(crate::log::ticket_kind::CERT, &outcome);
             let wait = retry_after(*failures);
             *failures = failures.saturating_add(1);
             Some(wait)

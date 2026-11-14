@@ -109,6 +109,10 @@ unsafe fn session_ticket(this: *mut Iface, out: *mut c_void, max: c_int, written
     let reply = ipc::create_auth_ticket(pipe, user, None, false);
     note("GetAuthSessionTicket", &reply);
     let (handle, result) = outcome(&reply, |len| !out.is_null() && len <= cap);
+    log::ticket(
+        log::ticket_kind::AUTH_SESSION,
+        &log::eresult_outcome(result),
+    );
     if let Ok(t) = &reply {
         if handle == INVALID_TICKET {
             // Built but unusable here.
@@ -149,6 +153,7 @@ extern "C" fn get_auth_ticket_for_web_api(this: *mut Iface, identity: *const c_c
         let reply = ipc::create_auth_ticket(pipe, user, identity.as_deref(), true);
         note("GetAuthTicketForWebApi", &reply);
         let (handle, result) = outcome(&reply, |len| len <= WEB_API_TICKET_MAX);
+        log::ticket(log::ticket_kind::WEB_API, &log::eresult_outcome(result));
         let ticket = match &reply {
             Ok(t) if handle == INVALID_TICKET => {
                 drop_ticket(pipe, user, t.handle);
