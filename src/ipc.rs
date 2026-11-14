@@ -907,16 +907,47 @@ pub fn parse_pairs(bytes: &[u8]) -> Option<Vec<(String, String)>> {
 
 type Done = Box<dyn FnOnce(Reply) + Send>;
 
+/// Reply wiped unless taken.
+pub struct Sealed(Option<Reply>);
+
+impl Sealed {
+    pub fn new(reply: Reply) -> Self {
+        Self(Some(reply))
+    }
+
+    /// Takes the reply out.
+    pub fn open(mut self) -> Reply {
+        self.0.take().unwrap_or(Err(Error::Disconnected))
+    }
+}
+
+impl Sealed {
+    /// Zeroes unclaimed reply bytes.
+    fn scrub(&mut self) {
+        if let Some(Ok(bytes)) = self.0.as_mut() {
+            wipe(bytes);
+        }
+    }
+}
+
+impl Drop for Sealed {
+    fn drop(&mut self) {
+        // Unclaimed bytes may hold keys.
+        self.scrub();
+    }
+}
+
 enum Waiter {
-    Sync(mpsc::Sender<Reply>),
+    Sync(mpsc::Sender<Sealed>),
     Async(Done),
 }
 
 impl Waiter {
     fn deliver(self, reply: Reply) {
         match self {
+            // Failed send drops: wiped.
             Self::Sync(tx) => {
-                let _ = tx.send(reply);
+                let _ = tx.send(Sealed::new(reply));
             }
             Self::Async(done) => done(reply),
         }
@@ -960,20 +991,33 @@ pub fn wipe(buf: &mut [u8]) {
     std::sync::atomic::compiler_fence(Ordering::SeqCst);
 }
 
+/// Hands a response over, then wipes.
+fn route_response(shared: &Shared, payload: &mut [u8]) -> bool {
+    let decoded = decode_response(payload);
+    // Replies may hold key material.
+    wipe(payload);
+    let Some((id, reply)) = decoded else {
+        return false;
+    };
+    let waiter = lock(&shared.pending).remove(&id);
+    match waiter {
+        Some(waiter) => {
+            waiter.deliver(reply);
+            true
+        }
+        // Requester gave up: wipe.
+        None => {
+            drop(Sealed::new(reply));
+            false
+        }
+    }
+}
+
 fn read_loop(mut stream: UnixStream, shared: Arc<Shared>) {
     while let Ok((kind, mut payload)) = read_frame(&mut stream) {
         match kind {
             frame::RESPONSE => {
-                let decoded = decode_response(&payload);
-                // Replies may hold key material.
-                wipe(&mut payload);
-                let Some((id, reply)) = decoded else {
-                    continue;
-                };
-                let waiter = lock(&shared.pending).remove(&id);
-                if let Some(waiter) = waiter {
-                    waiter.deliver(reply);
-                }
+                route_response(&shared, &mut payload);
             }
             frame::PUSH if payload.first().is_some_and(|k| (60..70).contains(k)) => {
                 crate::lobbies::on_push(payload[0], &payload[1..]);
@@ -1136,8 +1180,9 @@ impl Daemon {
         let id = self
             .send(app_id, pipe, user, command, body, Waiter::Sync(tx))
             .map_err(|(e, _)| e)?;
+        // Late replies wipe on drop.
         match rx.recv_timeout(REQUEST_TIMEOUT) {
-            Ok(reply) => reply,
+            Ok(sealed) => sealed.open(),
             Err(_) => {
                 lock(&self.shared.pending).remove(&id);
                 Err(Error::Timeout)

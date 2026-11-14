@@ -358,3 +358,47 @@ fn wipe_zeroes_every_byte() {
     assert!(buf.iter().all(|&b| b == 0));
     wipe(&mut []);
 }
+
+#[test]
+fn sealed_replies_wipe_unless_opened() {
+    let sealed = Sealed::new(Ok(vec![7u8; 8]));
+    assert_eq!(sealed.open(), Ok(vec![7u8; 8]));
+    let mut sealed = Sealed::new(Ok(vec![9u8; 8]));
+    sealed.scrub();
+    assert_eq!(sealed.0, Some(Ok(vec![0u8; 8])));
+    let errors = Sealed::new(Err(Error::Timeout));
+    assert_eq!(errors.open(), Err(Error::Timeout));
+    // Unreceived sends drop, and wipe.
+    let (tx, rx) = std::sync::mpsc::channel::<Sealed>();
+    drop(rx);
+    assert!(tx.send(Sealed::new(Ok(vec![1]))).is_err());
+}
+
+fn ok_frame(id: u32, body: &[u8]) -> Vec<u8> {
+    let mut out = id.to_le_bytes().to_vec();
+    out.push(status::OK);
+    out.extend_from_slice(body);
+    out
+}
+
+#[test]
+fn orphan_and_late_replies_are_wiped() {
+    let shared = Shared::default();
+    // No waiter: timed out already.
+    let mut frame = ok_frame(5, b"secret");
+    assert!(!route_response(&shared, &mut frame));
+    assert!(frame.iter().all(|&b| b == 0), "frame wiped");
+    // Receiver gone: handover lost.
+    let (tx, rx) = std::sync::mpsc::channel();
+    drop(rx);
+    lock(&shared.pending).insert(6, Waiter::Sync(tx));
+    let mut frame = ok_frame(6, b"secret");
+    assert!(route_response(&shared, &mut frame));
+    assert!(frame.iter().all(|&b| b == 0));
+    // Live receiver gets the bytes.
+    let (tx, rx) = std::sync::mpsc::channel();
+    lock(&shared.pending).insert(7, Waiter::Sync(tx));
+    let mut frame = ok_frame(7, b"cert");
+    assert!(route_response(&shared, &mut frame));
+    assert_eq!(rx.recv().unwrap().open(), Ok(b"cert".to_vec()));
+}
