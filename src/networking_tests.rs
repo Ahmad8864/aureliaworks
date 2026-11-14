@@ -18,6 +18,10 @@ unsafe extern "C" {
     fn aurelia_gns_relay_status(utils: *mut c_void) -> i32;
     fn aurelia_gns_close(sockets: *mut c_void, conn: u32) -> bool;
     fn aurelia_gns_auth_status(sockets: *mut c_void) -> i32;
+    fn aurelia_gns_requires_signed_peers() -> bool;
+    fn aurelia_gns_require_signed_peers(on: bool);
+    fn aurelia_gns_remote_unsigned_policy() -> i32;
+    fn aurelia_gns_test_root_cert(out: *mut u8, cap: i32) -> i32;
     fn aurelia_gns_set_signaling(send: extern "C" fn(u64, *const c_void, i32)) -> bool;
     fn aurelia_gns_received_signal(msg: *const c_void, len: i32) -> bool;
     fn aurelia_gns_connect_p2p(sockets: *mut c_void, steam_id: u64) -> u32;
@@ -195,4 +199,51 @@ fn p2p_connect_signals_the_peer() {
         from: SID + 1,
         rendezvous: junk.to_vec(),
     }]);
+}
+
+/// Expired self-signed root, GNS tests.
+const EXPIRED_ROOT: &str = "Ii4IARIgGRT96fMmxwMmnQ3VFtiQvQT3BdU7mSs2vyubgkOs0ERFmSm1XE2ZkHdgKak/R3xE6pVwMkBlDV+UgOQHEwEg5GnlKLxK5aqKAWl8J0Eo2pl6+grtk5fitu9U15EXtkHhw1o7q8+sZFvRJw8/zXuohkzVB1AC";
+/// Same file: its root is absent.
+const ORPHAN_INTERMEDIATE: &str = "IjEIARIgu6bBYQ1oqr6fnHMC98uA45p4u9CqTLgvNTQcjSoGdT9FmSm1XE2ZkHdgUNoFKSnXp45cKrOCMkCPs0eTzHWsN0oDNrxnAvvi3MiDv6Tv4CudquT4D/nss3usW6xUPD3YIbbISWxL8YE1HGYVRILCYWDCqxoBOK4M";
+
+#[test]
+fn only_valve_chains_count_as_trusted() {
+    let _lock = PIPE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    assert!(!object_as(UTILS, 0, SID, APP).is_null());
+    let mut buf = [0u8; 512];
+    let len = unsafe { aurelia_gns_test_root_cert(buf.as_mut_ptr(), 512) };
+    assert!(len > 0);
+    let own_root = String::from_utf8(buf[..len as usize].to_vec()).unwrap();
+    // GNS hardcodes Valve's root.
+    let none = trust_ca_certs(&[
+        "junk".into(),
+        EXPIRED_ROOT.into(),
+        ORPHAN_INTERMEDIATE.into(),
+        own_root,
+    ]);
+    assert_eq!(none, 0);
+    assert!(!unsafe { aurelia_gns_requires_signed_peers() });
+    assert_eq!(
+        unsafe { aurelia_gns_remote_unsigned_policy() },
+        UNSIGNED_ALLOW
+    );
+}
+
+/// `EUnsignedCert` values in GNS.
+const UNSIGNED_ALLOW: i32 = 2;
+const UNSIGNED_DISALLOW: i32 = 0;
+
+#[test]
+fn strict_policy_reaches_patched_gns() {
+    let _lock = PIPE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    unsafe { aurelia_gns_require_signed_peers(true) };
+    assert_eq!(
+        unsafe { aurelia_gns_remote_unsigned_policy() },
+        UNSIGNED_DISALLOW
+    );
+    unsafe { aurelia_gns_require_signed_peers(false) };
+    assert_eq!(
+        unsafe { aurelia_gns_remote_unsigned_policy() },
+        UNSIGNED_ALLOW
+    );
 }

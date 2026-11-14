@@ -34,6 +34,10 @@ fn main() {
     let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap()).join("gns-bundled");
     let config_dir = protobuf_config(&out, &protobuf_root, &protoc);
     let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let clientlib = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join(gns)
+        .join("src/steamnetworkingsockets/clientlib");
+    let connections = patch_connections(&clientlib, &out);
     let dst = cmake::Config::new(gns)
         .out_dir(&out)
         // Only the bundled OpenSSL's pkg-config.
@@ -67,6 +71,8 @@ fn main() {
         // Our internal hooks join GNS.
         .define("CMAKE_PROJECT_INCLUDE", src.join("gns_inject.cmake"))
         .define("AURELIA_GNS_INTERNAL", src.join("gns_internal.cpp"))
+        .define("AURELIA_GNS_CONNECTIONS", &connections)
+        .define("AURELIA_GNS_CLIENTLIB", &clientlib)
         .build_target("GameNetworkingSockets_s")
         .build();
 
@@ -100,6 +106,43 @@ fn main() {
     println!("cargo::rustc-link-lib=static=crypto");
     println!("cargo::rustc-link-lib=stdc++");
     println!("cargo::rustc-cfg=gns");
+}
+
+/// Peer cert policy, before the patch.
+const UNSIGNED_ALLOW: &str = "\t#ifdef STEAMNETWORKINGSOCKETS_OPENSOURCE\n\t\t// We don't have a cert authority.  We probably ought to make this customizable\n\t\treturn k_EUnsignedCert_Allow;\n";
+
+/// Copy with a switchable peer policy.
+fn patch_connections(clientlib: &Path, out: &Path) -> std::path::PathBuf {
+    let original = clientlib.join("steamnetworkingsockets_connections.cpp");
+    println!("cargo::rerun-if-changed={}", original.display());
+    let text = std::fs::read_to_string(&original).expect("GNS connections source");
+    let head = "EUnsignedCert CSteamNetworkConnectionBase::AllowRemoteUnsignedCert()";
+    assert_eq!(
+        text.matches(UNSIGNED_ALLOW).count(),
+        1,
+        "GNS changed: peer policy"
+    );
+    assert_eq!(
+        text.matches(head).count(),
+        1,
+        "GNS changed: policy function"
+    );
+    let patched = text
+        .replace(
+            UNSIGNED_ALLOW,
+            "\t#ifdef STEAMNETWORKINGSOCKETS_OPENSOURCE\n\t\treturn AureliaRemoteUnsignedCert();\n",
+        )
+        .replace(
+            head,
+            &format!("EUnsignedCert AureliaRemoteUnsignedCert();\n{head}"),
+        );
+    std::fs::create_dir_all(out).expect("out dir");
+    let path = out.join("aurelia_gns_connections.cpp");
+    // Unchanged files keep cmake quiet.
+    if std::fs::read_to_string(&path).ok().as_deref() != Some(patched.as_str()) {
+        std::fs::write(&path, patched).expect("patched connections");
+    }
+    path
 }
 
 /// Config pointing at the bundled protobuf.
