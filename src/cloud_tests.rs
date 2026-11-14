@@ -109,3 +109,49 @@ fn no_daemon_no_store() {
     assert_eq!(refresh_listing(1, 1), 0);
     assert!(listed(1, 1, 0).is_none());
 }
+
+#[test]
+fn symlinks_are_never_followed() {
+    use std::os::unix::fs::symlink;
+    let s = store(true);
+    let outside = temp_dir();
+    std::fs::write(outside.join("secret"), b"outside").unwrap();
+    std::fs::create_dir_all(outside.join("dir")).unwrap();
+    std::fs::write(outside.join("dir/f"), b"inner").unwrap();
+    // File link, dir link, dangling link.
+    symlink(outside.join("secret"), s.dir.join("link.sav")).unwrap();
+    symlink(outside.join("dir"), s.dir.join("sub")).unwrap();
+    symlink(outside.join("nowhere"), s.dir.join("dangling.sav")).unwrap();
+    std::fs::write(s.dir.join("real.sav"), b"ok").unwrap();
+
+    let mut buf = [0u8; 16];
+    assert_eq!(s.read("link.sav", &mut buf), None);
+    assert_eq!(s.read("sub/f", &mut buf), None);
+    assert!(!s.exists("link.sav") && !s.exists("sub/f"));
+    assert_eq!(s.size("link.sav"), None);
+    assert_eq!(s.timestamp("sub/f"), None);
+    // Writes refuse, outside untouched.
+    assert!(!s.write("link.sav", b"pwned"));
+    assert!(!s.write("sub/new.sav", b"pwned"));
+    assert!(!s.write("dangling.sav", b"pwned"));
+    assert_eq!(std::fs::read(outside.join("secret")).unwrap(), b"outside");
+    assert!(!outside.join("dir/new.sav").exists());
+    assert!(!outside.join("nowhere").exists());
+    // Listing shows real files only.
+    assert_eq!(s.list(), vec![("real.sav".to_string(), 2)]);
+    assert_eq!(s.read("real.sav", &mut buf), Some(2));
+}
+
+#[test]
+fn planted_temp_link_is_not_written_through() {
+    use std::os::unix::fs::symlink;
+    let s = store(true);
+    let outside = temp_dir();
+    let target = outside.join("victim");
+    std::fs::write(&target, b"keep").unwrap();
+    symlink(&target, s.dir.join(format!("save.sav{TEMP_SUFFIX}"))).unwrap();
+    assert!(s.write("save.sav", b"data"));
+    assert_eq!(std::fs::read(&target).unwrap(), b"keep");
+    let mut buf = [0u8; 8];
+    assert_eq!(s.read("save.sav", &mut buf), Some(4));
+}
