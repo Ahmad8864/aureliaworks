@@ -5378,6 +5378,11 @@ mod tests {
                     {
                         Ret::SteamId
                     }
+                    "GetLobbyByIndex" | "GetLobbyMemberByIndex" | "GetLobbyOwner"
+                        if version.starts_with("SteamMatchMaking") =>
+                    {
+                        Ret::SteamId
+                    }
                     _ => Ret::Int,
                 };
                 assert_eq!(return_kind(version, name), expected, "{version}::{name}");
