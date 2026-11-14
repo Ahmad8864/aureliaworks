@@ -64,6 +64,12 @@ pub mod cmd {
     /// Stats range is 30-39.
     pub const USER_STATS: u8 = 30;
     pub const STORE_STATS: u8 = 31;
+    pub const GLOBAL_STATS: u8 = 32;
+    pub const ACHIEVEMENT_PERCENTS: u8 = 33;
+    pub const LEADERBOARD_FIND: u8 = 34;
+    pub const LEADERBOARD_ENTRIES: u8 = 35;
+    pub const LEADERBOARD_UPLOAD: u8 = 36;
+    pub const ACHIEVEMENT_ICON: u8 = 37;
     pub const FRIENDS: u8 = 50;
     pub const SET_RICH_PRESENCE: u8 = 51;
     pub const FRIEND_RICH_PRESENCE: u8 = 52;

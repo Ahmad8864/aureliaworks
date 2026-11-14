@@ -1,4 +1,4 @@
-//! Friend avatars and image handles.
+//! Avatars, achievement icons, image handles.
 //!
 //! Daemon downloads; handles live here.
 
@@ -19,6 +19,16 @@ pub const MEDIUM: u8 = 1;
 pub const LARGE: u8 = 2;
 /// Handle meaning "still loading".
 pub const LOADING: i32 = -1;
+/// `UserAchievementIconFetched_t` callback ID.
+pub const ICON_FETCHED: i32 = 1109;
+
+/// What an image shows.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+enum Key {
+    Avatar(u64, u8),
+    /// Name and achieved flag.
+    Icon(String, bool),
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Entry {
@@ -38,7 +48,7 @@ pub struct Image {
 #[derive(Default)]
 struct Images {
     next: i32,
-    by_key: HashMap<(u64, u8), Entry>,
+    by_key: HashMap<Key, Entry>,
     images: HashMap<i32, Image>,
 }
 
@@ -75,7 +85,7 @@ pub fn loaded_payload(steam_id: u64, handle: i32, image: &Image) -> [u8; 20] {
 }
 
 /// Stores an image; returns its handle.
-fn register(key: (u64, u8), image: Image) -> i32 {
+fn register(key: Key, image: Image) -> i32 {
     let mut images = images();
     images.next = images.next.checked_add(1).filter(|n| *n > 0).unwrap_or(1);
     let handle = images.next;
@@ -89,7 +99,7 @@ pub fn avatar(pipe: HSteamPipe, user: HSteamUser, steam_id: u64, size: u8) -> i3
     let Some(daemon) = ipc::current() else {
         return 0;
     };
-    let key = (steam_id, size);
+    let key = Key::Avatar(steam_id, size);
     {
         let mut images = images();
         match images.by_key.get(&key) {
@@ -97,7 +107,7 @@ pub fn avatar(pipe: HSteamPipe, user: HSteamUser, steam_id: u64, size: u8) -> i3
             Some(Entry::Loading) => return LOADING,
             Some(Entry::Failed) => return 0,
             None => {
-                images.by_key.insert(key, Entry::Loading);
+                images.by_key.insert(key.clone(), Entry::Loading);
             }
         }
     }
@@ -112,11 +122,58 @@ pub fn avatar(pipe: HSteamPipe, user: HSteamUser, steam_id: u64, size: u8) -> i3
                 return;
             }
         };
-        let handle = register(key, image.clone());
+        let handle = register(key.clone(), image.clone());
         let payload = loaded_payload(steam_id, handle, &image);
         state().post_callback(pipe, AVATAR_LOADED, &payload);
     });
     LOADING
+}
+
+/// `UserAchievementIconFetched_t`, 144 bytes.
+pub fn icon_payload(game: u64, name: &str, achieved: bool, handle: i32) -> Vec<u8> {
+    let mut out = vec![0u8; 144];
+    out[..8].copy_from_slice(&game.to_le_bytes());
+    let name = name.as_bytes();
+    let n = name.len().min(127);
+    out[8..8 + n].copy_from_slice(&name[..n]);
+    out[136] = u8::from(achieved);
+    out[140..].copy_from_slice(&handle.to_le_bytes());
+    out
+}
+
+/// Icon handle, else 0 and fetch.
+pub fn achievement_icon(pipe: HSteamPipe, user: HSteamUser, name: &str, achieved: bool) -> i32 {
+    let Some(daemon) = ipc::current() else {
+        return 0;
+    };
+    let key = Key::Icon(name.to_string(), achieved);
+    {
+        let mut images = images();
+        match images.by_key.get(&key) {
+            Some(Entry::Ready(handle)) => return *handle,
+            Some(Entry::Loading | Entry::Failed) => return 0,
+            None => {
+                images.by_key.insert(key.clone(), Entry::Loading);
+            }
+        }
+    }
+    let game = u64::from(daemon.app_id());
+    let name = name.to_string();
+    let mut body = vec![u8::from(achieved)];
+    ipc::put_blob(&mut body, name.as_bytes());
+    daemon.request_async(pipe, user, cmd::ACHIEVEMENT_ICON, &body, move |reply| {
+        let handle = match reply.map(|b| parse_avatar(&b)) {
+            Ok(Some(image)) => register(key, image),
+            outcome => {
+                log::line(&format!("icon of {name}: {outcome:?}"));
+                images().by_key.insert(key, Entry::Failed);
+                0
+            }
+        };
+        let payload = icon_payload(game, &name, achieved, handle);
+        state().post_callback(pipe, ICON_FETCHED, &payload);
+    });
+    0
 }
 
 /// Image behind a handle.
@@ -158,8 +215,11 @@ mod tests {
 
     #[test]
     fn handles_are_distinct_and_positive() {
-        let a = register((1, SMALL), parse_avatar(&body(1, 1, 4)).unwrap());
-        let b = register((1, LARGE), parse_avatar(&body(1, 1, 4)).unwrap());
+        let a = register(Key::Avatar(1, SMALL), parse_avatar(&body(1, 1, 4)).unwrap());
+        let b = register(
+            Key::Icon("A".into(), true),
+            parse_avatar(&body(1, 1, 4)).unwrap(),
+        );
         assert!(a > 0 && b > 0 && a != b);
         assert_eq!(image(b).unwrap().width, 1);
         assert!(image(0).is_none());
@@ -168,5 +228,19 @@ mod tests {
     #[test]
     fn no_daemon_means_no_avatar() {
         assert_eq!(avatar(1, 1, 76_561_197_960_287_930, MEDIUM), 0);
+        assert_eq!(achievement_icon(1, 1, "ACH_A", true), 0);
+    }
+
+    #[test]
+    fn icon_callback_layout() {
+        let p = icon_payload(480, "ACH_A", true, 9);
+        assert_eq!(p.len(), 144);
+        assert_eq!(&p[..8], &480u64.to_le_bytes());
+        assert_eq!(&p[8..14], b"ACH_A\0");
+        assert_eq!(p[136], 1);
+        assert_eq!(&p[140..], &9i32.to_le_bytes());
+        let long = icon_payload(1, &"x".repeat(300), false, 0);
+        assert_eq!(long[134], b'x');
+        assert_eq!(long[135], 0, "name stays terminated");
     }
 }

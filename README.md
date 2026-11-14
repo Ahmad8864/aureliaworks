@@ -68,7 +68,16 @@ The file methods work on the app's Cloud folder that the daemon names (`<Steam>/
 
 `ISteamUserStats` versions 003 to 013 read the user's stats, achievements and achievement names from Steam through the daemon (`ClientGetUserStats` with the game's schema). `RequestCurrentStats` posts `UserStatsReceived_t`; version 013, which has no `RequestCurrentStats`, fetches when the game gets the interface. `RequestUserStats` reads another user's stats as an API call. `GetStat` checks the stat type like Steam does.
 
-Writes (`SetStat`, `SetAchievement`, `ClearAchievement`, `StoreStats`) only work when the user turned them on with `aurelia config steamworks-client --stats-writes on`; otherwise they return false and nothing is sent. `StoreStats` sends the changed stats and achievement masks with `ClientStoreUserStats2`, then posts `UserStatsStored_t` and one `UserAchievementStored_t` per new unlock. Values Steam rejects are reverted. `ResetAllStats` always returns false so a game can't wipe the account. Global stats, achievement percentages and leaderboards are not implemented yet and fail closed.
+Writes (`SetStat`, `SetAchievement`, `ClearAchievement`, `StoreStats`) only work when the user turned them on with `aurelia config steamworks-client --stats-writes on`; otherwise they return false and nothing is sent. `StoreStats` sends the changed stats and achievement masks with `ClientStoreUserStats2`, then posts `UserStatsStored_t` and one `UserAchievementStored_t` per new unlock. Values Steam rejects are reverted. `ResetAllStats` always returns false so a game can't wipe the account. `IndicateAchievementProgress` posts `UserAchievementStored_t` with the progress for a locked achievement; nothing is sent to Steam.
+
+Global data, all as API calls answered by Steam through the daemon:
+
+- `RequestGlobalStats` asks Steam for the aggregated stats (`ClientUGSGetGlobalStats`, up to 60 days) and posts `GlobalStatsReceived_t`. `GetGlobalStat` returns the newest day's value and `GetGlobalStatHistory` the days newest first. Stat names come from the user's schema, so `RequestCurrentStats` has to finish first, as the SDK requires. Integer stats read as `int64`; float stats are read as the raw bits of a `double`. How Steam fills days and totals has not been checked against a live game yet.
+- `RequestGlobalAchievementPercentages` reads the rarity from `Player.GetGameAchievements` and posts `GlobalAchievementPercentagesReady_t`; `GetMostAchievedAchievementInfo`, `GetNextMostAchievedAchievementInfo` and `GetAchievementAchievedPercent` iterate it, most achieved first.
+- `GetAchievementIcon` returns 0 while the daemon downloads the achieved or locked icon from Steam's CDN, then posts `UserAchievementIconFetched_t` with a handle for `ISteamUtils::GetImageRGBA` (0 if there is no icon).
+- Leaderboards use the CM `ClientLBS*` messages: `FindLeaderboard`, `FindOrCreateLeaderboard`, `DownloadLeaderboardEntries`, `DownloadLeaderboardEntriesForUsers` (up to 100 users) and `GetDownloadedLeaderboardEntry` (20-byte entries before version 008, 28 bytes with the UGC handle after). `FindOrCreateLeaderboard` only creates a missing board, and `UploadLeaderboardScore` only uploads, when stats writes are on; otherwise the find just looks up and the upload fails with `m_bSuccess` 0. Version 005 uploads keep the best score. `AttachLeaderboardUGC` and `GetNumberOfCurrentPlayers` stay stubs.
+
+Without the daemon every getter returns false, 0 or -1, and API calls complete as failed.
 
 ## Friends
 

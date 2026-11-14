@@ -55,6 +55,14 @@ pub fn achievement_stored_bytes(game: u64, name: &str) -> Vec<u8> {
     out
 }
 
+/// Stored callback with progress.
+pub fn progress_bytes(game: u64, name: &str, current: u32, max: u32) -> Vec<u8> {
+    let mut out = achievement_stored_bytes(game, name);
+    out[140..144].copy_from_slice(&current.to_le_bytes());
+    out[144..148].copy_from_slice(&max.to_le_bytes());
+    out
+}
+
 /// Our own stats with local edits.
 #[derive(Debug, Clone)]
 pub struct Own {
@@ -341,6 +349,20 @@ pub fn snapshot_of(steam_id: u64) -> Option<StatsSnapshot> {
         stats.others.get(&steam_id).cloned()
     })
     .flatten()
+}
+
+/// Progress notice for a locked achievement.
+pub fn indicate_progress(pipe: HSteamPipe, name: &str, current: u32, max: u32) -> bool {
+    let Some(daemon) = ipc::current() else {
+        return false;
+    };
+    let locked = own(|own: &Own| own.achievement(name).map(|a| a.unlock_time == 0));
+    if locked != Some(true) {
+        return false;
+    }
+    let game = u64::from(daemon.app_id());
+    let bytes = progress_bytes(game, name, current, max);
+    state().post_callback(pipe, callback::ACHIEVEMENT_STORED, &bytes)
 }
 
 /// Sends edits; posts stored callbacks.

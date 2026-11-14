@@ -69,7 +69,7 @@ fn implemented(version: &str, method: &str) -> Option<Slot> {
     } else if version == "SteamMatchMaking009" {
         matchmaking::method(method)
     } else if version.starts_with("STEAMUSERSTATS_INTERFACE_VERSION") {
-        user_stats::method(method)
+        user_stats::method(version, method)
     } else if version.starts_with("STEAMUGC_INTERFACE_VERSION") {
         ugc::method(version, method)
     } else {

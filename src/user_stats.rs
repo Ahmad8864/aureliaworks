@@ -4,8 +4,11 @@ use std::ffi::c_char;
 
 use aurelia_steamworks_abi::{Slot, SteamApiCall, slots};
 
+use crate::avatars;
+use crate::global_stats::{self, Value};
 use crate::guard::guard;
-use crate::iface::{self, Iface, pipe_user};
+use crate::iface::{self, Iface, pipe_user, version_of};
+use crate::leaderboards::{self, KEEP_BEST, MAX_DETAILS, MAX_USERS, NAME_MAX, REQUEST_USERS};
 use crate::licensing;
 use crate::log;
 use crate::stats::{self, Own};
@@ -223,9 +226,377 @@ extern "C" fn reset_all_stats(_this: *mut Iface, _achievements: bool) -> bool {
     })
 }
 
+extern "C" fn get_achievement_icon(this: *mut Iface, name: *const c_char) -> i32 {
+    guard("GetAchievementIcon", 0, || {
+        let Some(name) = name_of(name) else {
+            return 0;
+        };
+        let Some((done, _)) = stats::own(|own: &Own| stats::achieved(&own.snap, &name)) else {
+            return 0;
+        };
+        let (pipe, user) = pipe_user(this);
+        avatars::achievement_icon(pipe, user, &name, done)
+    })
+}
+
+extern "C" fn indicate_achievement_progress(
+    this: *mut Iface,
+    name: *const c_char,
+    current: u32,
+    max: u32,
+) -> bool {
+    guard("IndicateAchievementProgress", false, || {
+        let Some(name) = name_of(name) else {
+            return false;
+        };
+        stats::indicate_progress(pipe_user(this).0, &name, current, max)
+    })
+}
+
+/// Board name within Steam's limit.
+fn board_name(ptr: *const c_char) -> Option<String> {
+    name_of(ptr).filter(|n| !n.is_empty() && n.len() < NAME_MAX)
+}
+
+extern "C" fn find_or_create_leaderboard(
+    this: *mut Iface,
+    name: *const c_char,
+    sort: i32,
+    display: i32,
+) -> SteamApiCall {
+    guard("FindOrCreateLeaderboard", 0, || {
+        let Some(name) = board_name(name) else {
+            return 0;
+        };
+        let (pipe, user) = pipe_user(this);
+        leaderboards::find(pipe, user, &name, Some((sort, display)))
+    })
+}
+
+extern "C" fn find_leaderboard(this: *mut Iface, name: *const c_char) -> SteamApiCall {
+    guard("FindLeaderboard", 0, || {
+        let Some(name) = board_name(name) else {
+            return 0;
+        };
+        let (pipe, user) = pipe_user(this);
+        leaderboards::find(pipe, user, &name, None)
+    })
+}
+
+extern "C" fn leaderboard_name(_this: *mut Iface, board: u64) -> *const c_char {
+    guard("GetLeaderboardName", c"".as_ptr(), || {
+        let name = leaderboards::board(board).map(|b| b.name);
+        licensing::intern(name.as_deref().unwrap_or_default())
+    })
+}
+
+extern "C" fn leaderboard_entry_count(_this: *mut Iface, board: u64) -> i32 {
+    guard("GetLeaderboardEntryCount", 0, || {
+        leaderboards::board(board).map_or(0, |b| b.entries)
+    })
+}
+
+extern "C" fn leaderboard_sort_method(_this: *mut Iface, board: u64) -> i32 {
+    guard("GetLeaderboardSortMethod", 0, || {
+        leaderboards::board(board).map_or(0, |b| b.sort)
+    })
+}
+
+extern "C" fn leaderboard_display_type(_this: *mut Iface, board: u64) -> i32 {
+    guard("GetLeaderboardDisplayType", 0, || {
+        leaderboards::board(board).map_or(0, |b| b.display)
+    })
+}
+
+extern "C" fn download_leaderboard_entries(
+    this: *mut Iface,
+    board: u64,
+    request: i32,
+    start: i32,
+    end: i32,
+) -> SteamApiCall {
+    guard("DownloadLeaderboardEntries", 0, || {
+        let (pipe, user) = pipe_user(this);
+        leaderboards::download(pipe, user, board, request, (start, end), &[])
+    })
+}
+
+extern "C" fn download_leaderboard_entries_for_users(
+    this: *mut Iface,
+    board: u64,
+    users: *const u64,
+    count: i32,
+) -> SteamApiCall {
+    guard("DownloadLeaderboardEntriesForUsers", 0, || {
+        let Some(count) = usize::try_from(count).ok().filter(|n| *n <= MAX_USERS) else {
+            return 0;
+        };
+        if users.is_null() || count == 0 {
+            return 0;
+        }
+        // SAFETY: caller passes `count` IDs.
+        let ids = unsafe { std::slice::from_raw_parts(users, count) }.to_vec();
+        let (pipe, user) = pipe_user(this);
+        leaderboards::download(pipe, user, board, REQUEST_USERS, (0, 0), &ids)
+    })
+}
+
+extern "C" fn get_downloaded_leaderboard_entry(
+    this: *mut Iface,
+    entries: u64,
+    index: i32,
+    out: *mut u8,
+    details: *mut i32,
+    max: i32,
+) -> bool {
+    guard("GetDownloadedLeaderboardEntry", false, || {
+        let Some(row) = leaderboards::row(entries, index) else {
+            return false;
+        };
+        // UGC field came with AttachLeaderboardUGC.
+        let with_ugc = version_of(this)
+            .and_then(slots)
+            .is_some_and(|s| s.contains(&"AttachLeaderboardUGC"));
+        if !out.is_null() {
+            let bytes = leaderboards::entry_bytes(&row, with_ugc);
+            // SAFETY: caller passes a LeaderboardEntry_t.
+            unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), out, bytes.len()) };
+        }
+        let room = usize::try_from(max).unwrap_or(0);
+        if !details.is_null() {
+            for (i, d) in row.details.iter().take(room).enumerate() {
+                // SAFETY: caller has `max` slots.
+                unsafe { details.add(i).write(*d) };
+            }
+        }
+        true
+    })
+}
+
+/// Details from the caller's array.
+fn details_of(ptr: *const i32, count: i32) -> Option<Vec<i32>> {
+    let count = usize::try_from(count).ok().filter(|n| *n <= MAX_DETAILS)?;
+    if count == 0 || ptr.is_null() {
+        return Some(Vec::new());
+    }
+    // SAFETY: caller passes `count` ints.
+    Some(unsafe { std::slice::from_raw_parts(ptr, count) }.to_vec())
+}
+
+extern "C" fn upload_leaderboard_score(
+    this: *mut Iface,
+    board: u64,
+    method: i32,
+    score: i32,
+    details: *const i32,
+    count: i32,
+) -> SteamApiCall {
+    guard("UploadLeaderboardScore", 0, || {
+        let Some(details) = details_of(details, count) else {
+            return 0;
+        };
+        let (pipe, user) = pipe_user(this);
+        leaderboards::upload(pipe, user, board, method, score, &details)
+    })
+}
+
+/// Version 005: no upload method.
+extern "C" fn upload_leaderboard_score_v005(
+    this: *mut Iface,
+    board: u64,
+    score: i32,
+    details: *const i32,
+    count: i32,
+) -> SteamApiCall {
+    upload_leaderboard_score(this, board, KEEP_BEST, score, details, count)
+}
+
+extern "C" fn request_global_achievement_percentages(this: *mut Iface) -> SteamApiCall {
+    guard("RequestGlobalAchievementPercentages", 0, || {
+        let (pipe, user) = pipe_user(this);
+        global_stats::request_percents(pipe, user)
+    })
+}
+
+/// Fills one ranked achievement; iterator.
+fn ranked_info(
+    index: i32,
+    name: *mut c_char,
+    len: u32,
+    percent: *mut f32,
+    achieved: *mut bool,
+) -> i32 {
+    let Some((api_name, value)) = global_stats::ranked(index) else {
+        return -1;
+    };
+    let room = usize::try_from(len).unwrap_or(0);
+    if !name.is_null() && room > 0 {
+        let n = api_name.len().min(room - 1);
+        // SAFETY: caller has `len` bytes.
+        unsafe {
+            std::ptr::copy_nonoverlapping(api_name.as_ptr().cast(), name, n);
+            name.add(n).write(0);
+        }
+    }
+    put(percent, value);
+    let done = stats::own(|own: &Own| stats::achieved(&own.snap, &api_name));
+    put(achieved, done.is_some_and(|d| d.0));
+    index
+}
+
+extern "C" fn most_achieved_info(
+    _this: *mut Iface,
+    name: *mut c_char,
+    len: u32,
+    percent: *mut f32,
+    achieved: *mut bool,
+) -> i32 {
+    guard("GetMostAchievedAchievementInfo", -1, || {
+        ranked_info(0, name, len, percent, achieved)
+    })
+}
+
+extern "C" fn next_most_achieved_info(
+    _this: *mut Iface,
+    previous: i32,
+    name: *mut c_char,
+    len: u32,
+    percent: *mut f32,
+    achieved: *mut bool,
+) -> i32 {
+    guard("GetNextMostAchievedAchievementInfo", -1, || {
+        let Some(next) = previous.checked_add(1).filter(|n| *n > 0) else {
+            return -1;
+        };
+        ranked_info(next, name, len, percent, achieved)
+    })
+}
+
+extern "C" fn achievement_achieved_percent(
+    _this: *mut Iface,
+    name: *const c_char,
+    out: *mut f32,
+) -> bool {
+    guard("GetAchievementAchievedPercent", false, || {
+        name_of(name)
+            .and_then(|n| global_stats::percent(&n))
+            .map(|p| put(out, p))
+            .is_some()
+    })
+}
+
+extern "C" fn request_global_stats(this: *mut Iface, days: i32) -> SteamApiCall {
+    guard("RequestGlobalStats", 0, || {
+        let (pipe, user) = pipe_user(this);
+        global_stats::request_stats(pipe, user, days)
+    })
+}
+
+extern "C" fn global_stat_i64(_this: *mut Iface, name: *const c_char, out: *mut i64) -> bool {
+    guard("GetGlobalStat", false, || {
+        match name_of(name).and_then(|n| global_stats::value(&n)) {
+            Some(Value::Int(v)) => {
+                put(out, v);
+                true
+            }
+            _ => false,
+        }
+    })
+}
+
+extern "C" fn global_stat_f64(_this: *mut Iface, name: *const c_char, out: *mut f64) -> bool {
+    guard("GetGlobalStat", false, || {
+        match name_of(name).and_then(|n| global_stats::value(&n)) {
+            Some(Value::Double(v)) => {
+                put(out, v);
+                true
+            }
+            _ => false,
+        }
+    })
+}
+
+/// Writes history into `bytes` bytes.
+fn history_into<T>(
+    name: *const c_char,
+    out: *mut T,
+    bytes: u32,
+    pick: impl Fn(Value) -> Option<T>,
+) -> i32 {
+    let Some(values) = name_of(name).and_then(|n| global_stats::history(&n)) else {
+        return 0;
+    };
+    if out.is_null() {
+        return 0;
+    }
+    let room = usize::try_from(bytes).unwrap_or(0) / std::mem::size_of::<T>();
+    let mut written = 0;
+    for value in values.into_iter().take(room) {
+        let Some(v) = pick(value) else {
+            return 0;
+        };
+        // SAFETY: caller has `bytes` bytes.
+        unsafe { out.add(written).write(v) };
+        written += 1;
+    }
+    i32::try_from(written).unwrap_or(0)
+}
+
+extern "C" fn global_stat_history_i64(
+    _this: *mut Iface,
+    name: *const c_char,
+    out: *mut i64,
+    bytes: u32,
+) -> i32 {
+    guard("GetGlobalStatHistory", 0, || {
+        history_into(name, out, bytes, |v| match v {
+            Value::Int(i) => Some(i),
+            Value::Double(_) => None,
+        })
+    })
+}
+
+extern "C" fn global_stat_history_f64(
+    _this: *mut Iface,
+    name: *const c_char,
+    out: *mut f64,
+    bytes: u32,
+) -> i32 {
+    guard("GetGlobalStatHistory", 0, || {
+        history_into(name, out, bytes, |v| match v {
+            Value::Double(d) => Some(d),
+            Value::Int(_) => None,
+        })
+    })
+}
+
 /// Implemented user stats slot by name.
-pub fn method(name: &str) -> Option<Slot> {
+pub fn method(version: &str, name: &str) -> Option<Slot> {
+    if version == "STEAMUSERSTATS_INTERFACE_VERSION005" && name == "UploadLeaderboardScore" {
+        return Some(upload_leaderboard_score_v005 as Slot);
+    }
     let slot = match name {
+        "GetAchievementIcon" => get_achievement_icon as Slot,
+        "IndicateAchievementProgress" => indicate_achievement_progress as Slot,
+        "FindOrCreateLeaderboard" => find_or_create_leaderboard as Slot,
+        "FindLeaderboard" => find_leaderboard as Slot,
+        "GetLeaderboardName" => leaderboard_name as Slot,
+        "GetLeaderboardEntryCount" => leaderboard_entry_count as Slot,
+        "GetLeaderboardSortMethod" => leaderboard_sort_method as Slot,
+        "GetLeaderboardDisplayType" => leaderboard_display_type as Slot,
+        "DownloadLeaderboardEntries" => download_leaderboard_entries as Slot,
+        "DownloadLeaderboardEntriesForUsers" => download_leaderboard_entries_for_users as Slot,
+        "GetDownloadedLeaderboardEntry" => get_downloaded_leaderboard_entry as Slot,
+        "UploadLeaderboardScore" => upload_leaderboard_score as Slot,
+        "RequestGlobalAchievementPercentages" => request_global_achievement_percentages as Slot,
+        "GetMostAchievedAchievementInfo" => most_achieved_info as Slot,
+        "GetNextMostAchievedAchievementInfo" => next_most_achieved_info as Slot,
+        "GetAchievementAchievedPercent" => achievement_achieved_percent as Slot,
+        "RequestGlobalStats" => request_global_stats as Slot,
+        "GetGlobalStatInt64" => global_stat_i64 as Slot,
+        "GetGlobalStatDouble" => global_stat_f64 as Slot,
+        "GetGlobalStatHistoryInt64" => global_stat_history_i64 as Slot,
+        "GetGlobalStatHistoryDouble" => global_stat_history_f64 as Slot,
         "RequestCurrentStats" => request_current_stats as Slot,
         "GetStatInt32" => get_stat_i32 as Slot,
         "GetStatFloat" => get_stat_f32 as Slot,
@@ -301,7 +672,7 @@ mod tests {
                 "StoreStats",
             ] {
                 assert!(names.contains(&needed), "{version} {needed}");
-                assert!(method(needed).is_some());
+                assert!(method(&version, needed).is_some());
             }
         }
     }
