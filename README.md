@@ -45,6 +45,16 @@ Build needs: cmake, a C++17 compiler, protobuf (with protoc) and OpenSSL from th
 
 The feature is off by default because the result links the host's `libprotobuf`, abseil and `libcrypto` dynamically. Those libraries are missing inside Steam Runtime containers (umu/Proton), where the whole `steamclient.so` would then fail to load, and a game that also uses the host's `libprotobuf` with its own GNS would abort on duplicate protobuf descriptors. Linking protobuf and the crypto library statically would remove both problems.
 
+## Steam Cloud (`ISteamRemoteStorage`)
+
+The file methods work on the app's Cloud folder that the daemon names (`<Steam>/userdata/<account>/<app>/remote`), the same folder Aurelia's launch sync downloads into before the game starts and uploads from after it exits. Conflicts are left to that sync, which never overwrites a diverged file and reports it instead.
+
+- Reads (`FileRead`, `FileExists`, `GetFileSize`, `GetFileTimestamp`, `GetFileCount`, `GetFileNameAndSize`) always work while the daemon has a session.
+- Writes are off by default. `FileWrite` succeeds only after `aurelia config steamworks-client --cloud-write on`; it writes atomically and new files are uploaded by the after-exit sync.
+- `FileDelete` and `FileForget` are refused: a local delete would come back with the next download.
+- Asynchronous, streaming, quota, UGC and Workshop methods are still stubs.
+- Without the daemon every call fails (false, 0 or an empty name).
+
 ## Tests
 
 `cargo test` (add `--features networking` for the GNS tests) runs the unit tests, `tests/licensing.rs` (every licensing call against a scripted fake daemon: owned, not owned and after the daemon hangs up), and `tests/load_so.rs`, which builds the cdylib with the `test-hooks` feature, loads it with `dlopen` the way `lsteamclient` does, creates a pipe and user through the `SteamClient020` vtable and receives a queued callback and a call result. The `test-hooks` feature adds `AureliaSteamworks_Test*` exports to queue callbacks; never ship a build with it.

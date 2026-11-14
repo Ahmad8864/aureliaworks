@@ -1,0 +1,111 @@
+use super::*;
+use crate::ipc::put_blob;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+/// Fresh empty temp folder.
+fn temp_dir() -> PathBuf {
+    static N: AtomicUsize = AtomicUsize::new(0);
+    let n = N.fetch_add(1, Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!("aurelia-cloud-{}-{n}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn store(writable: bool) -> Store {
+    Store {
+        dir: temp_dir(),
+        writable,
+    }
+}
+
+#[test]
+fn names_stay_inside_the_folder() {
+    assert_eq!(normalize("save.dat").as_deref(), Some("save.dat"));
+    assert_eq!(normalize(" a\\b.sav ").as_deref(), Some("a/b.sav"));
+    for bad in [
+        "",
+        "/etc/passwd",
+        "../x",
+        "a/../b",
+        "a//b",
+        "./a",
+        "a\0b",
+        "x.aurelia-tmp",
+    ] {
+        assert_eq!(normalize(bad), None, "{bad:?}");
+    }
+}
+
+#[test]
+fn info_parses_flags_and_folder() {
+    let mut body = vec![cloud_flag::ENABLED | cloud_flag::WRITABLE];
+    put_blob(&mut body, b"/cloud/remote");
+    assert_eq!(
+        CloudInfo::parse(&body),
+        Some(CloudInfo {
+            enabled: true,
+            writable: true,
+            dir: "/cloud/remote".into(),
+        })
+    );
+    let mut relative = vec![cloud_flag::ENABLED];
+    put_blob(&mut relative, b"remote");
+    assert_eq!(CloudInfo::parse(&relative), None);
+    assert_eq!(CloudInfo::parse(&[1]), None);
+    // Same bytes the daemon tests use.
+    let info = CloudInfo::parse(&[3, 2, 0, 0, 0, b'/', b'r']).unwrap();
+    assert!(info.enabled && info.writable);
+}
+
+#[test]
+fn read_only_store_refuses_writes() {
+    let s = store(false);
+    assert!(!s.write("save.dat", b"data"));
+    assert!(!s.exists("save.dat"));
+    std::fs::write(s.dir.join("save.dat"), b"cloud copy").unwrap();
+    let mut out = [0u8; 32];
+    assert_eq!(s.read("save.dat", &mut out), Some(10));
+    assert_eq!(&out[..10], b"cloud copy");
+    let _ = std::fs::remove_dir_all(&s.dir);
+}
+
+#[test]
+fn writable_store_round_trips() {
+    let s = store(true);
+    assert!(s.write("slots/one.sav", b"hello"));
+    assert!(s.exists("slots/one.sav"));
+    assert!(!s.exists("slots"));
+    assert_eq!(s.size("slots/one.sav"), Some(5));
+    assert!(s.timestamp("slots/one.sav").is_some_and(|t| t > 0));
+    let mut small = [0u8; 3];
+    assert_eq!(s.read("slots/one.sav", &mut small), Some(3));
+    assert_eq!(&small, b"hel");
+    assert!(s.write("a.cfg", b""));
+    assert!(!s.write("../escape", b"x"));
+    assert_eq!(
+        s.list(),
+        vec![("a.cfg".to_string(), 0), ("slots/one.sav".to_string(), 5)]
+    );
+    // No temp files left behind.
+    assert!(!s.dir.join("slots/one.sav.aurelia-tmp").exists());
+    assert_eq!(s.read("missing", &mut small), None);
+    let _ = std::fs::remove_dir_all(&s.dir);
+}
+
+#[test]
+fn listing_skips_temp_files() {
+    let s = store(true);
+    std::fs::write(s.dir.join("x.sav.aurelia-tmp"), b"half").unwrap();
+    std::fs::write(s.dir.join("x.sav"), b"whole").unwrap();
+    assert_eq!(s.list(), vec![("x.sav".to_string(), 5)]);
+    let _ = std::fs::remove_dir_all(&s.dir);
+}
+
+#[test]
+fn no_daemon_no_store() {
+    assert!(info(1, 1).is_none());
+    assert!(super::store(1, 1).is_none());
+    assert_eq!(refresh_listing(1, 1), 0);
+    assert!(listed(1, 1, 0).is_none());
+}

@@ -59,6 +59,14 @@ pub mod cmd {
     pub const DLC_LIST: u8 = 6;
     pub const APP_INFO: u8 = 7;
     pub const SESSION_INFO: u8 = 8;
+    /// Cloud folder and flags; 40-49 reserved.
+    pub const CLOUD_INFO: u8 = 40;
+}
+
+/// Cloud info flag bits.
+pub mod cloud_flag {
+    pub const ENABLED: u8 = 1;
+    pub const WRITABLE: u8 = 2;
 }
 
 /// Per-DLC flag bits.
