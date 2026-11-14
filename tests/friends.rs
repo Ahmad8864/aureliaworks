@@ -89,6 +89,18 @@ fn serve(mut stream: UnixStream, seen: Arc<Mutex<Seen>>) {
                     .push(String::from_utf8(url).unwrap());
                 (status::OK, vec![1])
             }
+            90 => {
+                let mut f = Fields::new(body);
+                let (who, size) = (f.u64().unwrap(), f.u8().unwrap());
+                if who == PAL && size == 2 {
+                    let mut out = 2u32.to_le_bytes().to_vec();
+                    out.extend_from_slice(&1u32.to_le_bytes());
+                    out.extend_from_slice(&[1, 2, 3, 255, 4, 5, 6, 255]);
+                    (status::OK, out)
+                } else {
+                    (status::FAILED, b"no avatar".to_vec())
+                }
+            }
             _ => (status::UNSUPPORTED, Vec::new()),
         };
         let mut out = id.to_le_bytes().to_vec();
@@ -126,6 +138,9 @@ fn eventually(what: &str, check: impl Fn() -> bool) {
         std::thread::sleep(Duration::from_millis(5));
     }
 }
+
+type ImageSizeFn = unsafe extern "C" fn(*mut c_void, i32, *mut u32, *mut u32) -> bool;
+type ImageRgbaFn = unsafe extern "C" fn(*mut c_void, i32, *mut u8, i32) -> bool;
 
 #[test]
 fn roster_presence_and_overlay() {
@@ -236,6 +251,47 @@ fn roster_presence_and_overlay() {
             seen.lock().unwrap().urls[0],
             "https://store.steampowered.com/app/480"
         );
+
+        // Avatar: loading, callback, image.
+        let large = fr.slot::<IdIntFn>("GetLargeFriendAvatar");
+        assert_eq!(large(fr.this, PAL), -1);
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let loaded = loop {
+            if let Some(msg) = next(get_cb, pipe) {
+                let data = std::slice::from_raw_parts(msg.param, msg.param_size as usize).to_vec();
+                free_cb(pipe);
+                if { msg.callback } == 334 {
+                    break data;
+                }
+            }
+            assert!(Instant::now() < deadline, "no avatar callback");
+            std::thread::sleep(Duration::from_millis(5));
+        };
+        assert_eq!(loaded.len(), 20);
+        assert_eq!(&loaded[..8], &PAL.to_le_bytes());
+        let handle = i32::from_le_bytes(loaded[8..12].try_into().unwrap());
+        assert!(handle > 0);
+        assert_eq!(large(fr.this, PAL), handle);
+        let uv = CString::new("SteamUtils010").unwrap();
+        let get_utils = client.slot::<GetUtils>("GetISteamUtils");
+        let utils = Object {
+            this: get_utils(this, pipe, uv.as_ptr()),
+            version: "SteamUtils010",
+        };
+        let (mut w, mut h) = (0u32, 0u32);
+        assert!(utils.slot::<ImageSizeFn>("GetImageSize")(
+            utils.this, handle, &mut w, &mut h
+        ));
+        assert_eq!((w, h), (2, 1));
+        let mut rgba = [0u8; 8];
+        let get_rgba = utils.slot::<ImageRgbaFn>("GetImageRGBA");
+        assert!(!get_rgba(utils.this, handle, rgba.as_mut_ptr(), 7));
+        assert!(get_rgba(utils.this, handle, rgba.as_mut_ptr(), 8));
+        assert_eq!(rgba, [1, 2, 3, 255, 4, 5, 6, 255]);
+        // Failed fetch: no handle.
+        let small = fr.slot::<IdIntFn>("GetSmallFriendAvatar");
+        assert_eq!(small(fr.this, PAL), -1);
+        eventually("small avatar failed", || small(fr.this, PAL) == 0);
     }
     let _ = std::fs::remove_file(&path);
 }

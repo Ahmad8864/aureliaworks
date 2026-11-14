@@ -115,6 +115,39 @@ extern "C" fn is_overlay_enabled(_this: *mut Iface) -> bool {
     false
 }
 
+extern "C" fn get_image_size(_this: *mut Iface, handle: i32, w: *mut u32, h: *mut u32) -> bool {
+    guard("GetImageSize", false, || {
+        let Some(image) = crate::avatars::image(handle) else {
+            return false;
+        };
+        // SAFETY: caller passes writable ints.
+        unsafe {
+            if !w.is_null() {
+                *w = image.width;
+            }
+            if !h.is_null() {
+                *h = image.height;
+            }
+        }
+        true
+    })
+}
+
+extern "C" fn get_image_rgba(_this: *mut Iface, handle: i32, out: *mut u8, size: i32) -> bool {
+    guard("GetImageRGBA", false, || {
+        let Some(image) = crate::avatars::image(handle) else {
+            return false;
+        };
+        let cap = usize::try_from(size).unwrap_or(0);
+        if out.is_null() || cap < image.rgba.len() {
+            return false;
+        }
+        // SAFETY: caller passes `size` bytes.
+        unsafe { std::ptr::copy_nonoverlapping(image.rgba.as_ptr(), out, image.rgba.len()) };
+        true
+    })
+}
+
 /// Implemented utils slot by name.
 pub fn method(name: &str) -> Option<Slot> {
     let slot = match name {
@@ -125,6 +158,8 @@ pub fn method(name: &str) -> Option<Slot> {
         "GetServerRealTime" => get_server_real_time as Slot,
         "GetIPCountry" => get_ip_country as Slot,
         "IsOverlayEnabled" => is_overlay_enabled as Slot,
+        "GetImageSize" => get_image_size as Slot,
+        "GetImageRGBA" => get_image_rgba as Slot,
         _ => return None,
     };
     Some(slot)

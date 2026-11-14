@@ -77,6 +77,8 @@ Rich presence: `SetRichPresence` and `ClearRichPresence` keep the game's keys lo
 
 There is no overlay. `ActivateGameOverlayToWebPage`, `ActivateGameOverlayToStore` and the profile/achievement dialogs ask the daemon to open the page in a browser (http and https only; the daemon logs the URL when it cannot); other dialogs only log a hint. Avatars, invites and joining a friend's game are not implemented yet.
 
+Avatars: `GetSmallFriendAvatar`, `GetMediumFriendAvatar` and `GetLargeFriendAvatar` return -1 while the daemon downloads the avatar from Steam's CDN (by the persona's avatar hash) and decodes it, then post `AvatarImageLoaded_t`; later calls return the image handle for `ISteamUtils::GetImageSize` and `GetImageRGBA`. A user without an avatar, or a failed download, gives 0.
+
 ## In-game purchases
 
 Steam shows the purchase prompt (`ISteamMicroTxn`, started by the game's server with `InitTxn`) in the overlay, which Aurelia does not have. The daemon receives the prompt instead, opens Steam's web checkout for the order in a browser (or logs the link), and the stand-in logs it too. After approving there, run `aurelia microtxn approve <order>` (or `deny`); the daemon tells the game, which then gets `MicroTxnAuthorizationResponse_t` (152) on every pipe with a user. `aurelia microtxn list` shows waiting orders. The game's server still has to finalize the order with Steam, which only succeeds if it was approved on the checkout page, so the CLI step cannot buy anything by itself.

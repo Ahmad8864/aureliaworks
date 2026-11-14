@@ -114,7 +114,8 @@ fn slots_by_version() {
     assert!(method("SteamFriends004", "GetFriendGamePlayed").is_none());
     assert!(method("SteamFriends005", "GetFriendGamePlayed").is_some());
     assert!(method("SteamFriends017", "SetRichPresence").is_some());
-    assert!(method("SteamFriends017", "GetSmallFriendAvatar").is_none());
+    assert!(method("SteamFriends017", "GetSmallFriendAvatar").is_some());
+    assert!(method("SteamFriends017", "GetFriendAvatar").is_none());
 }
 
 #[test]

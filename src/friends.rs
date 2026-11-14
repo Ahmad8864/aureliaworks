@@ -190,6 +190,27 @@ fn request_presence(pipe: HSteamPipe, user: HSteamUser, id: u64) {
     });
 }
 
+extern "C" fn small_avatar(this: *mut Iface, id: u64) -> c_int {
+    guard("GetSmallFriendAvatar", 0, || {
+        let (pipe, user) = pipe_user(this);
+        crate::avatars::avatar(pipe, user, id, crate::avatars::SMALL)
+    })
+}
+
+extern "C" fn medium_avatar(this: *mut Iface, id: u64) -> c_int {
+    guard("GetMediumFriendAvatar", 0, || {
+        let (pipe, user) = pipe_user(this);
+        crate::avatars::avatar(pipe, user, id, crate::avatars::MEDIUM)
+    })
+}
+
+extern "C" fn large_avatar(this: *mut Iface, id: u64) -> c_int {
+    guard("GetLargeFriendAvatar", 0, || {
+        let (pipe, user) = pipe_user(this);
+        crate::avatars::avatar(pipe, user, id, crate::avatars::LARGE)
+    })
+}
+
 /// Web page for an overlay target.
 pub fn overlay_url(dialog: &str, target: Option<u64>, app: u32) -> Option<String> {
     const COMMUNITY: &str = "https://steamcommunity.com";
@@ -469,6 +490,9 @@ pub fn method(version: &str, name: &str) -> Option<Slot> {
         "ActivateGameOverlayToUser" => activate_game_overlay_to_user as Slot,
         "ActivateGameOverlayToWebPage" => activate_game_overlay_to_web_page as Slot,
         "ActivateGameOverlayToStore" => activate_game_overlay_to_store as Slot,
+        "GetSmallFriendAvatar" => small_avatar as Slot,
+        "GetMediumFriendAvatar" => medium_avatar as Slot,
+        "GetLargeFriendAvatar" => large_avatar as Slot,
         _ => return None,
     };
     Some(slot)

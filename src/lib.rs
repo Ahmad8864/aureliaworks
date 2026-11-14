@@ -2,6 +2,7 @@
 
 mod apps;
 mod auth_tickets;
+mod avatars;
 mod client;
 pub mod cloud;
 pub mod exports;

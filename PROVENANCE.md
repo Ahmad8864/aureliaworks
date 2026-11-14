@@ -46,5 +46,7 @@ Every declaration in the `aurelia-steamworks-abi` crate (`abi/src/lib.rs`) is wr
 | `EFriendRelationship` values 0–6 and `EFriendFlags` bits (Blocked 0x01, FriendshipRequested 0x02, Immediate 0x04, RequestingFriendship 0x80, Ignored 0x200, IgnoredFriend 0x400, All 0xFFFF) | gbe_fork `sdk/steam/isteamfriends.h` |
 | `MicroTxnAuthorizationResponse_t`: callback ID 152, 16 bytes (app ID at 0, order ID at 4, authorized byte at 12); same on i386 and x86_64 | A C++ probe compiled against gbe_fork `sdk/steam` headers with `g++` and `g++ -m32` |
 | `ClientMicroTxnAuthRequest` (EMsg 5504) body: one byte, then binary KeyValues order details (`appid`, `orderid`, `transid`) and wallet details; approval page `checkout.steampowered.com/checkout/approvetxn/<transid>/` (parsed by the Aurelia daemon) | Citrinate/CS2Interface `CSClient/SteamMessage.cs` (Apache-2.0), facts only |
+| `AvatarImageLoaded_t`: callback ID 334, 20 bytes (SteamID 0, image 8, width 12, height 16) | A C++ probe compiled against gbe_fork `sdk/steam` headers with `g++` and `g++ -m32`; both agree |
+| `GetSmallFriendAvatar`/`GetMediumFriendAvatar`/`GetLargeFriendAvatar` take one `CSteamID` and return an int handle (`SteamFriends007`–`017`); `ISteamUtils::GetImageSize(int, uint32*, uint32*)` and `GetImageRGBA(int, uint8*, int)` are identical in every version | gbe_fork `sdk/steam/isteamfriends<NNN>.h`, `isteamutils<NNN>.h`, compared with grep |
 
 When adding an interface, add a row here.
