@@ -2,7 +2,7 @@
 
 use std::ffi::c_char;
 
-use aurelia_steamworks_abi::{Ret, Slot};
+use aureliaworks_abi::{Ret, Slot};
 
 use crate::guard::guard;
 use crate::iface::{self, Iface};
@@ -118,10 +118,10 @@ mod i386 {
     // The callee pops that pointer.
     std::arch::global_asm!(
         ".pushsection .text.aurelia_stub32,\"ax\",@progbits",
-        ".globl aurelia_steamworks_stub32_table",
-        ".hidden aurelia_steamworks_stub32_table",
+        ".globl aureliaworks_stub32_table",
+        ".hidden aureliaworks_stub32_table",
         ".balign 16",
-        "aurelia_steamworks_stub32_table:",
+        "aureliaworks_stub32_table:",
         ".set .Laurelia_slot, 0",
         ".rept 256",
         ".balign 16",
@@ -149,7 +149,7 @@ mod i386 {
     );
 
     unsafe extern "C" {
-        static aurelia_steamworks_stub32_table: u8;
+        static aureliaworks_stub32_table: u8;
     }
 
     /// Bytes per entry.
@@ -157,7 +157,7 @@ mod i386 {
 
     pub fn entry(index: usize) -> Slot {
         assert!(index < STUB_SLOTS);
-        let base = &raw const aurelia_steamworks_stub32_table;
+        let base = &raw const aureliaworks_stub32_table;
         base.wrapping_add(index * ENTRY).cast()
     }
 

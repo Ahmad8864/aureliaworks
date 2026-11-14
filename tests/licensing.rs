@@ -7,7 +7,7 @@ use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use aurelia_steamworks_abi::SteamApiCallCompleted;
+use aureliaworks_abi::SteamApiCallCompleted;
 use common::*;
 use steamclient::ipc::{self, Fields, cmd, dlc_flag, frame, status};
 

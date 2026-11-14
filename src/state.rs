@@ -3,7 +3,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::sync::{LazyLock, Mutex, MutexGuard};
 
-use aurelia_steamworks_abi::{
+use aureliaworks_abi::{
     API_CALL_INVALID, CallbackMsg, HSteamPipe, HSteamUser, SteamApiCall, SteamApiCallCompleted,
 };
 

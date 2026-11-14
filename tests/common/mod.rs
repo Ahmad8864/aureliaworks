@@ -6,7 +6,7 @@ use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use aurelia_steamworks_abi::{CallbackMsg, slots};
+use aureliaworks_abi::{CallbackMsg, slots};
 
 pub const RTLD_NOW: c_int = 2;
 

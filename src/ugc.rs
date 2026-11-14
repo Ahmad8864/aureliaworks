@@ -2,7 +2,7 @@
 
 use std::ffi::{c_char, c_void};
 
-use aurelia_steamworks_abi::{Slot, SteamApiCall};
+use aureliaworks_abi::{Slot, SteamApiCall};
 
 use crate::guard::guard;
 use crate::iface::{self, Iface, pipe_user};
@@ -583,7 +583,7 @@ pub fn method(version: &str, name: &str) -> Option<Slot> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use aurelia_steamworks_abi::slots;
+    use aureliaworks_abi::slots;
 
     #[test]
     fn every_table_wires_core_methods() {

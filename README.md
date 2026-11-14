@@ -1,4 +1,4 @@
-# aurelia-steamworks
+# aureliaworks
 
 A stand-in for Valve's `steamclient.so`. Games load it through their own `steam_api` (and Proton games through `lsteamclient`), and it answers Steamworks calls with real responses from Steam's servers through the Aurelia daemon.
 
@@ -8,7 +8,7 @@ Built as `libsteamclient.so`; Aurelia places it at `~/.steam/sdk64/steamclient.s
 
 ## Logging
 
-Set `AURELIA_STEAMWORKS_LOG=/path/to/file` to append the log to a file; otherwise it goes to stderr. Calls to interfaces that are not implemented yet are logged once each, so the log shows what a game needs. When a game creates `ISteamNetworking`, `ISteamNetworkingSockets` or `ISteamNetworkingMessages`, the log warns once that its multiplayer may not connect, since there is no Steam Datagram Relay and P2P only works over direct or ICE paths.
+Set `AURELIAWORKS_LOG=/path/to/file` to append the log to a file (the old name `AURELIA_STEAMWORKS_LOG` still works and logs a deprecation note); otherwise it goes to stderr. Calls to interfaces that are not implemented yet are logged once each, so the log shows what a game needs. When a game creates `ISteamNetworking`, `ISteamNetworkingSockets` or `ISteamNetworkingMessages`, the log warns once that its multiplayer may not connect, since there is no Steam Datagram Relay and P2P only works over direct or ICE paths.
 
 ## What the skeleton does
 

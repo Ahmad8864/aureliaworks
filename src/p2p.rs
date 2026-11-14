@@ -1,6 +1,6 @@
 //! Legacy ISteamNetworking P2P over GNS.
 
-use aurelia_steamworks_abi::Slot;
+use aureliaworks_abi::Slot;
 
 /// `EP2PSend` to GNS send flags.
 pub fn send_flags(send_type: i32) -> Option<i32> {

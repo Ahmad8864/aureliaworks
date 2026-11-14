@@ -7,7 +7,7 @@ use std::ffi::{CString, c_char};
 use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::{LazyLock, Mutex, MutexGuard};
 
-use aurelia_steamworks_abi::{API_CALL_INVALID, HSteamPipe, HSteamUser, SteamApiCall};
+use aureliaworks_abi::{API_CALL_INVALID, HSteamPipe, HSteamUser, SteamApiCall};
 
 use crate::ipc::{self, Fields, put_blob};
 use crate::state::state;

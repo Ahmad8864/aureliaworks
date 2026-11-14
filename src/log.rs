@@ -6,12 +6,23 @@ use std::io::Write;
 use std::sync::{LazyLock, Mutex};
 
 /// Env var naming the log file.
-pub const LOG_ENV: &str = "AURELIA_STEAMWORKS_LOG";
+pub const LOG_ENV: &str = "AURELIAWORKS_LOG";
+/// Pre-rename name, still read.
+pub const OLD_LOG_ENV: &str = "AURELIA_STEAMWORKS_LOG";
+
+/// Log path; true if deprecated.
+pub fn log_path(
+    get: impl Fn(&str) -> Option<std::ffi::OsString>,
+) -> Option<(std::ffi::OsString, bool)> {
+    get(LOG_ENV)
+        .map(|p| (p, false))
+        .or_else(|| get(OLD_LOG_ENV).map(|p| (p, true)))
+}
 
 /// Markers Aurelia parses; keep stable.
 pub mod marker {
     /// Starts every log line.
-    pub const PREFIX: &str = "[aurelia-steamworks] ";
+    pub const PREFIX: &str = "[aureliaworks] ";
     /// Unknown version requested.
     pub const MISSING: &str = "missing interface: ";
     /// `Steam_NotifyMissingInterface` report.
@@ -67,8 +78,18 @@ pub fn reported_missing(version: &str, pipe: i32) -> String {
 }
 
 static SINK: LazyLock<Mutex<Option<File>>> = LazyLock::new(|| {
-    let file = std::env::var_os(LOG_ENV)
-        .and_then(|path| OpenOptions::new().create(true).append(true).open(path).ok());
+    let found = log_path(|name| std::env::var_os(name));
+    let mut file = found
+        .as_ref()
+        .and_then(|(path, _)| OpenOptions::new().create(true).append(true).open(path).ok());
+    if let (Some(f), Some((_, true))) = (file.as_mut(), &found) {
+        // Warn once, at open.
+        let _ = writeln!(
+            f,
+            "{}{OLD_LOG_ENV} is deprecated; set {LOG_ENV} instead",
+            marker::PREFIX
+        );
+    }
     Mutex::new(file)
 });
 
@@ -140,6 +161,26 @@ mod tests {
             ticket_line(ticket_kind::WEB_API, "ok"),
             "ticket web api: ok"
         );
+    }
+
+    #[test]
+    fn new_log_name_wins_old_still_read() {
+        let env = |pairs: &'static [(&'static str, &'static str)]| {
+            move |name: &str| {
+                pairs
+                    .iter()
+                    .find(|(k, _)| *k == name)
+                    .map(|(_, v)| std::ffi::OsString::from(v))
+            }
+        };
+        let both = env(&[
+            ("AURELIAWORKS_LOG", "/new"),
+            ("AURELIA_STEAMWORKS_LOG", "/old"),
+        ]);
+        assert_eq!(log_path(both), Some(("/new".into(), false)));
+        let old = env(&[("AURELIA_STEAMWORKS_LOG", "/old")]);
+        assert_eq!(log_path(old), Some(("/old".into(), true)), "deprecated");
+        assert_eq!(log_path(env(&[])), None);
     }
 
     #[test]

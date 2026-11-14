@@ -2,7 +2,7 @@
 
 use std::ffi::{c_char, c_int, c_void};
 
-use aurelia_steamworks_abi::{Slot, SteamApiCall};
+use aureliaworks_abi::{Slot, SteamApiCall};
 
 use crate::guard::guard;
 use crate::iface::{Iface, c_str, pipe_user};
@@ -368,7 +368,7 @@ mod tests {
 
     #[test]
     fn current_version_wires_lobby_methods() {
-        let names = aurelia_steamworks_abi::slots("SteamMatchMaking009").unwrap();
+        let names = aureliaworks_abi::slots("SteamMatchMaking009").unwrap();
         for name in names {
             let _ = method(name);
         }

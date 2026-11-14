@@ -2,7 +2,7 @@
 
 use std::ffi::{c_char, c_int, c_void};
 
-use aurelia_steamworks_abi::Slot;
+use aureliaworks_abi::Slot;
 
 use crate::guard::guard;
 use crate::iface::{Iface, pipe_user};

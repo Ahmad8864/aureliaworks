@@ -2,7 +2,7 @@
 
 use std::ffi::{c_char, c_void};
 
-use aurelia_steamworks_abi::{Slot, SteamApiCall};
+use aureliaworks_abi::{Slot, SteamApiCall};
 
 use crate::guard::guard;
 use crate::iface::{Iface, pipe_user};
@@ -203,7 +203,7 @@ pub fn method(name: &str) -> Option<Slot> {
 mod tests {
     use super::*;
     use crate::iface;
-    use aurelia_steamworks_abi::slots;
+    use aureliaworks_abi::slots;
 
     type Completed = extern "C" fn(*mut Iface, SteamApiCall, *mut bool) -> bool;
     type Reason = extern "C" fn(*mut Iface, SteamApiCall) -> i32;

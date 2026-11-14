@@ -5,7 +5,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 
-use aurelia_steamworks_abi::{HSteamPipe, HSteamUser, SteamApiCall};
+use aureliaworks_abi::{HSteamPipe, HSteamUser, SteamApiCall};
 
 use crate::global_stats::failure;
 use crate::ipc::{self, Daemon, Fields, cmd};

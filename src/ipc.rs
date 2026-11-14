@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, mpsc};
 use std::time::Duration;
 
-use aurelia_steamworks_abi::{API_CALL_INVALID, HSteamPipe, HSteamUser, SteamApiCall};
+use aureliaworks_abi::{API_CALL_INVALID, HSteamPipe, HSteamUser, SteamApiCall};
 
 use crate::log;
 use crate::state::state;

@@ -145,7 +145,7 @@ fn verdicts_go_to_the_ticket_pipe() {
 
 #[test]
 fn slots_resolve_in_every_user_table() {
-    for (version, names) in aurelia_steamworks_abi::VTABLES {
+    for (version, names) in aureliaworks_abi::VTABLES {
         if !version.starts_with("SteamUser") {
             continue;
         }

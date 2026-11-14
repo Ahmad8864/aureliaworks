@@ -5,7 +5,7 @@
 
 use std::ffi::c_char;
 
-use aurelia_steamworks_abi::{HSteamPipe, HSteamUser};
+use aureliaworks_abi::{HSteamPipe, HSteamUser};
 
 use crate::guard::guard;
 use crate::iface::{self, Iface, pipe_user};
@@ -107,13 +107,13 @@ extern "C" fn invite_user_to_lobby(this: *mut Iface, lobby: u64, friend: u64) ->
 }
 
 /// `ISteamFriends::InviteUserToGame`.
-pub fn game_slot() -> aurelia_steamworks_abi::Slot {
-    invite_user_to_game as aurelia_steamworks_abi::Slot
+pub fn game_slot() -> aureliaworks_abi::Slot {
+    invite_user_to_game as aureliaworks_abi::Slot
 }
 
 /// `ISteamMatchmaking::InviteUserToLobby`.
-pub fn lobby_slot() -> aurelia_steamworks_abi::Slot {
-    invite_user_to_lobby as aurelia_steamworks_abi::Slot
+pub fn lobby_slot() -> aureliaworks_abi::Slot {
+    invite_user_to_lobby as aureliaworks_abi::Slot
 }
 
 #[cfg(test)]

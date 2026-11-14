@@ -7,7 +7,7 @@ use std::ffi::{CString, c_char, c_int, c_void};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use aurelia_steamworks_abi::{HSteamPipe, HSteamUser, Slot};
+use aureliaworks_abi::{HSteamPipe, HSteamUser, Slot};
 
 use crate::guard::guard;
 use crate::iface::{self, Iface, pipe_user};

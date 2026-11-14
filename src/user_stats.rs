@@ -2,7 +2,7 @@
 
 use std::ffi::c_char;
 
-use aurelia_steamworks_abi::{Slot, SteamApiCall, slots};
+use aureliaworks_abi::{Slot, SteamApiCall, slots};
 
 use crate::avatars;
 use crate::global_stats::{self, Value};

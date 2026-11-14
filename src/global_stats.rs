@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 
-use aurelia_steamworks_abi::{HSteamPipe, HSteamUser, SteamApiCall};
+use aureliaworks_abi::{HSteamPipe, HSteamUser, SteamApiCall};
 
 use crate::ipc::{self, Daemon, Fields, cmd};
 use crate::licensing::eresult;

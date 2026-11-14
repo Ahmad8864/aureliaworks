@@ -8,7 +8,7 @@ use std::path::Path;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use aurelia_steamworks_abi::SteamApiCallCompleted;
+use aureliaworks_abi::SteamApiCallCompleted;
 use common::*;
 use steamclient::ipc::{self, Fields, cmd, frame, stats_flag, status};
 

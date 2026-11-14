@@ -8,7 +8,7 @@ use std::ffi::{CStr, CString, c_char};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use aurelia_steamworks_abi::{HSteamPipe, HSteamUser};
+use aureliaworks_abi::{HSteamPipe, HSteamUser};
 
 use crate::ipc::{self, AppInfo, Daemon, Dlc, EncryptedTicket, Error, Languages, SessionInfo, cmd};
 use crate::log;
