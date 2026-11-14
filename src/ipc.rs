@@ -420,6 +420,9 @@ fn read_loop(mut stream: UnixStream, shared: Arc<Shared>) {
                     waiter.deliver(reply);
                 }
             }
+            frame::PUSH if payload.first().is_some_and(|k| (60..70).contains(k)) => {
+                crate::lobbies::on_push(payload[0], &payload[1..]);
+            }
             frame::PUSH => {
                 if let Some(push) = Push::parse(&payload) {
                     log::line(&format!("daemon push: {push:?}"));

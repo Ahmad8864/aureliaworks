@@ -31,6 +31,9 @@ pub enum Ret {
 const NON_INT_RETURNS: &[(&str, &str, Ret)] = &[
     ("SteamUser", "GetSteamID", Ret::SteamId),
     ("STEAMAPPS_INTERFACE_VERSION", "GetAppOwner", Ret::SteamId),
+    ("SteamMatchMaking", "GetLobbyByIndex", Ret::SteamId),
+    ("SteamMatchMaking", "GetLobbyMemberByIndex", Ret::SteamId),
+    ("SteamMatchMaking", "GetLobbyOwner", Ret::SteamId),
 ];
 
 /// Return class of a method.
@@ -2410,6 +2413,49 @@ pub const VTABLES: &[(&str, &[&str])] = &[
         ],
     ),
     (
+        "SteamMatchMaking009",
+        &[
+            "GetFavoriteGameCount",
+            "GetFavoriteGame",
+            "AddFavoriteGame",
+            "RemoveFavoriteGame",
+            "RequestLobbyList",
+            "AddRequestLobbyListStringFilter",
+            "AddRequestLobbyListNumericalFilter",
+            "AddRequestLobbyListNearValueFilter",
+            "AddRequestLobbyListFilterSlotsAvailable",
+            "AddRequestLobbyListDistanceFilter",
+            "AddRequestLobbyListResultCountFilter",
+            "AddRequestLobbyListCompatibleMembersFilter",
+            "GetLobbyByIndex",
+            "CreateLobby",
+            "JoinLobby",
+            "LeaveLobby",
+            "InviteUserToLobby",
+            "GetNumLobbyMembers",
+            "GetLobbyMemberByIndex",
+            "GetLobbyData",
+            "SetLobbyData",
+            "GetLobbyDataCount",
+            "GetLobbyDataByIndex",
+            "DeleteLobbyData",
+            "GetLobbyMemberData",
+            "SetLobbyMemberData",
+            "SendLobbyChatMsg",
+            "GetLobbyChatEntry",
+            "RequestLobbyData",
+            "SetLobbyGameServer",
+            "GetLobbyGameServer",
+            "SetLobbyMemberLimit",
+            "GetLobbyMemberLimit",
+            "SetLobbyType",
+            "SetLobbyJoinable",
+            "GetLobbyOwner",
+            "SetLobbyOwner",
+            "SetLinkedLobby",
+        ],
+    ),
+    (
         "STEAMAPPTICKET_INTERFACE_VERSION001",
         &["GetAppOwnershipTicketData"],
     ),
@@ -2789,6 +2835,7 @@ mod tests {
             ("STEAMREMOTESTORAGE_INTERFACE_VERSION003", 20),
             ("STEAMREMOTESTORAGE_INTERFACE_VERSION002", 7),
             ("STEAMREMOTESTORAGE_INTERFACE_VERSION001", 8),
+            ("SteamMatchMaking009", 38),
         ];
         for (v, n) in expected {
             assert_eq!(slots(v).map(<[_]>::len), Some(n), "{v}");

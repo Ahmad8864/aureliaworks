@@ -25,5 +25,9 @@ Every declaration in the `aurelia-steamworks-abi` crate (`abi/src/lib.rs`) is wr
 | `k_ESteamNetworkingAvailability_CannotTry` = -102 (used in a test) | GNS `include/steam/steamnetworkingtypes.h` |
 | Method order for `STEAMREMOTESTORAGE_INTERFACE_VERSION001`–`016`, and the parameters of the file methods served (`FileWrite`, `FileRead`, `FileExists`, `FilePersisted`, `GetFileSize`, `GetFileTimestamp`, `FileDelete`, `FileForget`, `GetFileCount`, `GetFileNameAndSize`, `IsCloudEnabledForAccount`, `IsCloudEnabledForApp`, `SetCloudEnabledForApp`), identical in every version; no method returns a float or struct | gbe_fork `sdk/steam/isteamremotestorage<NNN>.h` (unnumbered header = `016` by its version define), names and parameter types only, extracted with a script and compared across all 16 headers |
 | 100 MiB per-file limit for Cloud writes | gbe_fork `sdk/steam/isteamremotestorage.h` (`k_unMaxCloudFileChunkSize`) |
+| Method order for `SteamMatchMaking009`; `GetLobbyByIndex`, `GetLobbyMemberByIndex` and `GetLobbyOwner` return `CSteamID`; `CSteamID` parameters are passed as one 64-bit value | gbe_fork `sdk/steam/isteammatchmaking.h` (version define `SteamMatchMaking009`), names and types only, extracted with a script |
+| `LobbyEnter_t` (504, 20 bytes), `LobbyDataUpdate_t` (505, 20), `LobbyChatUpdate_t` (506, 28), `LobbyChatMsg_t` (507, 24), `LobbyMatchList_t` (510, 4), `LobbyCreated_t` (513, 12; `m_ulSteamIDLobby` at 4): ids, sizes and field offsets | A C++ probe compiled against gbe_fork `sdk/steam` headers with `g++` and `g++ -m32`; both architectures agree |
+| `EChatMemberStateChange` Entered 1 / Left 2, `EChatEntryType` ChatMsg 1, `EChatRoomEnterResponse` Success 1, `ELobbyComparison` and `ELobbyType` values | The same probe |
+| Lobby list filter types (string 0, numerical 1, slots 2, near value 3, distance 4) on the CM wire | SteamKit2 `SteamMatchmaking` handler (`ELobbyFilterType`) |
 
 When adding an interface, add a row here.
