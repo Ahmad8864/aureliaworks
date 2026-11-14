@@ -104,8 +104,72 @@ fn transient(text: &str) -> *const c_char {
     ptr
 }
 
+/// `PersonaStateChange_t` callback ID.
+pub const PERSONA_CHANGE: i32 = 304;
+/// `GameOverlayActivated_t` callback ID.
+pub const OVERLAY_ACTIVATED: i32 = 331;
+/// Daemon persona pushes.
+pub mod push {
+    pub const PERSONA_CHANGE: u8 = 100;
+    pub const RICH_PRESENCE: u8 = 101;
+}
+
+/// Pipe and user for pushed callbacks.
+static TARGET: Mutex<Option<(HSteamPipe, HSteamUser)>> = Mutex::new(None);
+
+fn note_target(pipe: HSteamPipe, user: HSteamUser) {
+    if pipe != 0 {
+        *TARGET.lock().unwrap_or_else(|e| e.into_inner()) = Some((pipe, user));
+    }
+}
+
+fn target() -> Option<(HSteamPipe, HSteamUser)> {
+    *TARGET.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// `PersonaStateChange_t` bytes.
+pub fn persona_change(steam_id: u64, flags: u32) -> [u8; 12] {
+    let mut out = [0u8; 12];
+    out[..8].copy_from_slice(&steam_id.to_le_bytes());
+    out[8..].copy_from_slice(&flags.to_le_bytes());
+    out
+}
+
+/// `GameOverlayActivated_t` bytes.
+pub fn overlay_activated(active: bool, app: u32) -> [u8; 12] {
+    let mut out = [0u8; 12];
+    out[0] = u8::from(active);
+    out[4..8].copy_from_slice(&app.to_le_bytes());
+    out
+}
+
+/// Daemon push into callbacks.
+pub fn on_push(kind: u8, body: &[u8]) {
+    guard("persona push", (), || {
+        let Some((pipe, user)) = target() else { return };
+        let mut f = ipc::Fields::new(body);
+        let (Some(id), Some(value)) = (f.u64(), f.u32()) else {
+            return;
+        };
+        match kind {
+            push::PERSONA_CHANGE => {
+                if let Some(d) = ipc::current() {
+                    cache(&d).friends = None;
+                }
+                state().post_callback(pipe, PERSONA_CHANGE, &persona_change(id, value));
+            }
+            push::RICH_PRESENCE => {
+                // Fetch, then post 336.
+                request_presence(pipe, user, id);
+            }
+            _ => log::line(&format!("unknown persona push {kind}")),
+        }
+    })
+}
+
 /// Roster from the daemon, cached.
 pub fn friends(pipe: HSteamPipe, user: HSteamUser) -> Option<Friends> {
+    note_target(pipe, user);
     let d = ipc::current()?;
     if let Some((at, list)) = &cache(&d).friends
         && at.elapsed() < FRIENDS_TTL
@@ -218,6 +282,10 @@ fn open(pipe: HSteamPipe, user: HSteamUser, what: &str, url: Option<String>) {
     };
     log::line(&format!("overlay {what}: open {url}"));
     let Some(d) = ipc::current() else { return };
+    // Browser stands in: open, close.
+    let app = d.app_id();
+    state().post_callback(pipe, OVERLAY_ACTIVATED, &overlay_activated(true, app));
+    state().post_callback(pipe, OVERLAY_ACTIVATED, &overlay_activated(false, app));
     let mut body = Vec::new();
     ipc::put_blob(&mut body, url.as_bytes());
     d.request_async(pipe, user, cmd::OPEN_URL, &body, |_| {});

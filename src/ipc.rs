@@ -790,6 +790,9 @@ fn read_loop(mut stream: UnixStream, shared: Arc<Shared>) {
             frame::PUSH if payload.first().is_some_and(|k| (60..70).contains(k)) => {
                 crate::lobbies::on_push(payload[0], &payload[1..]);
             }
+            frame::PUSH if payload.first().is_some_and(|k| (100..105).contains(k)) => {
+                crate::friends::on_push(payload[0], &payload[1..]);
+            }
             frame::PUSH => {
                 if let Some(Push::UgcDownloaded { app_id, id, result }) = Push::parse(&payload) {
                     crate::workshop::downloaded(app_id, id, result);

@@ -95,6 +95,13 @@ fn serve(mut stream: UnixStream, seen: Arc<Mutex<Seen>>) {
         out.push(code);
         out.extend_from_slice(&reply);
         ipc::write_frame(&mut stream, frame::RESPONSE, &out).unwrap();
+        if command == cmd::FRIENDS {
+            // Pal changed status.
+            let mut change = vec![100];
+            change.extend_from_slice(&PAL.to_le_bytes());
+            change.extend_from_slice(&2u32.to_le_bytes());
+            ipc::write_frame(&mut stream, frame::PUSH, &change).unwrap();
+        }
     }
 }
 
@@ -212,10 +219,14 @@ fn roster_presence_and_overlay() {
         let get_cb: BGetCallback = lib.sym("Steam_BGetCallback");
         let free_cb: FreeLastCallback = lib.sym("Steam_FreeLastCallback");
         let deadline = Instant::now() + Duration::from_secs(10);
+        let mut persona = Vec::new();
         let data = loop {
             if let Some(msg) = next(get_cb, pipe) {
                 let data = std::slice::from_raw_parts(msg.param, msg.param_size as usize).to_vec();
                 free_cb(pipe);
+                if { msg.callback } == 304 {
+                    persona.push(data.clone());
+                }
                 if { msg.callback } == 336 {
                     break data;
                 }
@@ -227,8 +238,24 @@ fn roster_presence_and_overlay() {
         assert_eq!(&data[8..], &480u32.to_le_bytes());
         assert_eq!(text(get_rp(fr.this, PAL, c"status".as_ptr())), "In lobby");
 
+        // Status change pushed by daemon.
+        let mut expected = PAL.to_le_bytes().to_vec();
+        expected.extend_from_slice(&2u32.to_le_bytes());
+        assert_eq!(persona, vec![expected]);
+
         // Overlay falls back to a browser.
+        while next(get_cb, pipe).is_some() {
+            free_cb(pipe);
+        }
         fr.slot::<StoreFn>("ActivateGameOverlayToStore")(fr.this, 480, 0);
+        let mut overlay = Vec::new();
+        while let Some(msg) = next(get_cb, pipe) {
+            let data = std::slice::from_raw_parts(msg.param, msg.param_size as usize).to_vec();
+            free_cb(pipe);
+            overlay.push(({ msg.callback }, data[0], data[4..8].to_vec()));
+        }
+        let app = 480u32.to_le_bytes().to_vec();
+        assert_eq!(overlay, vec![(331, 1, app.clone()), (331, 0, app)]);
         eventually("store page opened", || {
             !seen.lock().unwrap().urls.is_empty()
         });
