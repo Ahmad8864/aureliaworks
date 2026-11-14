@@ -203,7 +203,11 @@ __attribute__((visibility("hidden"))) void *aurelia_gns_utils() {
 	return SteamNetworkingUtils_LibV4();
 }
 
+// GNS creation races; serialize it.
+static std::mutex g_messages_lock;
+
 __attribute__((visibility("hidden"))) void *aurelia_gns_messages() {
+	std::lock_guard<std::mutex> lock(g_messages_lock);
 	return SteamNetworkingMessages_LibV2();
 }
 
