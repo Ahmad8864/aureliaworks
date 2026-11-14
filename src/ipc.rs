@@ -77,6 +77,9 @@ pub mod cmd {
     pub const UGC_DOWNLOAD: u8 = 75;
     /// Avatars; 90-94 reserved.
     pub const AVATAR: u8 = 90;
+    /// Invites range is 95-99.
+    pub const GAME_INVITE: u8 = 95;
+    pub const LOBBY_INVITE: u8 = 96;
 }
 
 /// Cloud info flag bits.
@@ -122,6 +125,10 @@ pub mod push {
     pub const MICROTXN_RESULT: u8 = 81;
     /// Workshop download finished.
     pub const UGC_DOWNLOADED: u8 = 70;
+    /// Join a friend by connect string.
+    pub const JOIN_CONNECT: u8 = 95;
+    /// Join a friend's lobby.
+    pub const JOIN_LOBBY: u8 = 96;
 }
 
 /// Auth ticket kinds.
@@ -290,6 +297,16 @@ pub enum Push {
         id: u64,
         result: i32,
     },
+    /// User chose to join a friend.
+    JoinConnect {
+        friend: u64,
+        connect: String,
+    },
+    /// User chose a friend's lobby.
+    JoinLobby {
+        lobby: u64,
+        friend: u64,
+    },
     Unknown(u8),
 }
 
@@ -320,6 +337,14 @@ impl Push {
                 app_id: f.u32()?,
                 id: f.u64()?,
                 result: f.u32()? as i32,
+            }),
+            push::JOIN_CONNECT => Some(Self::JoinConnect {
+                friend: f.u64()?,
+                connect: String::from_utf8_lossy(f.blob()?).into_owned(),
+            }),
+            push::JOIN_LOBBY => Some(Self::JoinLobby {
+                lobby: f.u64()?,
+                friend: f.u64()?,
             }),
             other => Some(Self::Unknown(other)),
         }

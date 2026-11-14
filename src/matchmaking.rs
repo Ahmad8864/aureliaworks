@@ -312,6 +312,7 @@ pub fn method(name: &str) -> Option<Slot> {
         "GetLobbyMemberLimit" => member_limit as Slot,
         "SetLobbyType" => set_type as Slot,
         "GetLobbyOwner" => owner as Slot,
+        "InviteUserToLobby" => crate::invites::lobby_slot(),
         _ => return None,
     };
     Some(slot)
