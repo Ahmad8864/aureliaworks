@@ -9,6 +9,8 @@ publish = false
 
 [dependencies]
 aurelia-steamworks-abi = { path = "abi" }
+# O_NOFOLLOW per target.
+libc = "0.2"
 
 [build-dependencies]
 cc = "1"
