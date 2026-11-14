@@ -10,5 +10,7 @@ mod licensing;
 pub mod log;
 pub mod state;
 mod stubs;
+mod ugc;
 mod user;
 mod utils;
+mod workshop;

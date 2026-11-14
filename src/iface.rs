@@ -9,7 +9,7 @@ use aurelia_steamworks_abi::{
 };
 
 use crate::stubs::{self, STUB_SLOTS};
-use crate::{apps, client, log, user, utils};
+use crate::{apps, client, log, ugc, user, utils};
 
 /// C++ object: vtable pointer first.
 #[repr(C)]
@@ -59,9 +59,20 @@ fn implemented(version: &str, method: &str) -> Option<Slot> {
         apps::method(method)
     } else if version.starts_with("STEAMAPPTICKET_INTERFACE_VERSION") {
         apps::ticket_method(method)
+    } else if version.starts_with("STEAMUGC_INTERFACE_VERSION") {
+        ugc::method(method)
     } else {
         None
     }
+}
+
+/// Interface version of an object.
+pub fn version_of(this: *const Iface) -> Option<&'static str> {
+    if this.is_null() {
+        return None;
+    }
+    // SAFETY: always our own object.
+    Some(unsafe { (*this).version })
 }
 
 /// Pipe and user of an object.

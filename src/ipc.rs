@@ -59,6 +59,28 @@ pub mod cmd {
     pub const DLC_LIST: u8 = 6;
     pub const APP_INFO: u8 = 7;
     pub const SESSION_INFO: u8 = 8;
+    /// Workshop range is 70-79.
+    pub const UGC_QUERY: u8 = 70;
+    pub const UGC_SUBSCRIBE: u8 = 71;
+    pub const UGC_UNSUBSCRIBE: u8 = 72;
+    pub const UGC_SUBSCRIBED: u8 = 73;
+    pub const UGC_ITEM_STATE: u8 = 74;
+    pub const UGC_DOWNLOAD: u8 = 75;
+}
+
+/// `UGC_QUERY` kinds.
+pub mod ugc_kind {
+    pub const ALL_PAGE: u8 = 0;
+    pub const ALL_CURSOR: u8 = 1;
+    pub const DETAILS: u8 = 2;
+    pub const SUBSCRIBED: u8 = 3;
+}
+
+/// `UGC_ITEM_STATE` flag bits.
+pub mod ugc_flag {
+    pub const INSTALLED: u8 = 1;
+    pub const NEEDS_UPDATE: u8 = 2;
+    pub const DOWNLOADING: u8 = 4;
 }
 
 /// Per-DLC flag bits.
@@ -73,6 +95,8 @@ pub mod dlc_flag {
 /// Pushed message kinds.
 pub mod push {
     pub const TICKET_AUTH: u8 = 1;
+    /// Workshop download finished.
+    pub const UGC_DOWNLOADED: u8 = 70;
 }
 
 /// Auth ticket kinds.
@@ -224,6 +248,7 @@ pub struct TicketAuth {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Push {
     TicketAuth(TicketAuth),
+    UgcDownloaded { app_id: u32, id: u64, result: i32 },
     Unknown(u8),
 }
 
@@ -240,9 +265,135 @@ impl Push {
                 estate: f.u32()?,
                 response: f.u32()?,
             })),
+            push::UGC_DOWNLOADED => Some(Self::UgcDownloaded {
+                app_id: f.u32()?,
+                id: f.u64()?,
+                result: f.u32()? as i32,
+            }),
             other => Some(Self::Unknown(other)),
         }
     }
+}
+
+/// One Workshop item from Steam.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct UgcItem {
+    pub id: u64,
+    pub result: i32,
+    pub file_type: u32,
+    pub creator_app: u32,
+    pub consumer_app: u32,
+    pub title: String,
+    pub description: String,
+    pub owner: u64,
+    pub created: u32,
+    pub updated: u32,
+    pub visibility: u32,
+    pub banned: bool,
+    pub accepted: bool,
+    pub tags: String,
+    pub file: u64,
+    pub preview_file: u64,
+    pub file_name: String,
+    pub file_size: u64,
+    pub preview_size: u64,
+    pub url: String,
+    pub votes_up: u32,
+    pub votes_down: u32,
+    pub score: f32,
+    pub children: u32,
+}
+
+impl UgcItem {
+    fn read(f: &mut Fields<'_>) -> Option<Self> {
+        let text = |b: &[u8]| String::from_utf8_lossy(b).into_owned();
+        Some(Self {
+            id: f.u64()?,
+            result: f.u32()? as i32,
+            file_type: f.u32()?,
+            creator_app: f.u32()?,
+            consumer_app: f.u32()?,
+            title: text(f.blob()?),
+            description: text(f.blob()?),
+            owner: f.u64()?,
+            created: f.u32()?,
+            updated: f.u32()?,
+            visibility: f.u32()?,
+            banned: f.u8()? != 0,
+            accepted: f.u8()? != 0,
+            tags: text(f.blob()?),
+            file: f.u64()?,
+            preview_file: f.u64()?,
+            file_name: text(f.blob()?),
+            file_size: f.u64()?,
+            preview_size: f.u64()?,
+            url: text(f.blob()?),
+            votes_up: f.u32()?,
+            votes_down: f.u32()?,
+            score: f32::from_bits(f.u32()?),
+            children: f.u32()?,
+        })
+    }
+}
+
+/// One page of Workshop results.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct UgcPage {
+    pub total: u32,
+    pub next_cursor: String,
+    pub items: Vec<UgcItem>,
+}
+
+impl UgcPage {
+    pub fn parse(bytes: &[u8]) -> Option<Self> {
+        let mut f = Fields::new(bytes);
+        let total = f.u32()?;
+        let next_cursor = String::from_utf8_lossy(f.blob()?).into_owned();
+        let mut items = Vec::new();
+        for _ in 0..f.u32()? {
+            items.push(UgcItem::read(&mut f)?);
+        }
+        Some(Self {
+            total,
+            next_cursor,
+            items,
+        })
+    }
+}
+
+/// Local state of one item.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct UgcState {
+    pub flags: u8,
+    pub size: u64,
+    pub timestamp: u32,
+    pub folder: String,
+    pub downloaded: u64,
+    pub total: u64,
+}
+
+impl UgcState {
+    pub fn parse(bytes: &[u8]) -> Option<Self> {
+        let mut f = Fields::new(bytes);
+        Some(Self {
+            flags: f.u8()?,
+            size: f.u64()?,
+            timestamp: f.u32()?,
+            folder: String::from_utf8_lossy(f.blob()?).into_owned(),
+            downloaded: f.u64()?,
+            total: f.u64()?,
+        })
+    }
+}
+
+/// Subscribed item IDs.
+pub fn parse_ids(bytes: &[u8]) -> Option<Vec<u64>> {
+    let mut f = Fields::new(bytes);
+    let count = usize::try_from(f.u32()?).ok()?;
+    if count > bytes.len() / 8 {
+        return None;
+    }
+    (0..count).map(|_| f.u64()).collect()
 }
 
 /// Ticket built by the daemon.
@@ -413,7 +564,9 @@ fn read_loop(mut stream: UnixStream, shared: Arc<Shared>) {
                 }
             }
             frame::PUSH => {
-                if let Some(push) = Push::parse(&payload) {
+                if let Some(Push::UgcDownloaded { app_id, id, result }) = Push::parse(&payload) {
+                    crate::workshop::downloaded(app_id, id, result);
+                } else if let Some(push) = Push::parse(&payload) {
                     log::line(&format!("daemon push: {push:?}"));
                     let mut pushes = lock(&shared.pushes);
                     if pushes.len() == MAX_PUSHES {
