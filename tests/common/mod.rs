@@ -67,13 +67,6 @@ impl Lib {
         Self::load(&build_so())
     }
 
-    /// Without GNS, for rlib-linked tests.
-    ///
-    /// Two GNS copies share host protobuf.
-    pub fn open_plain() -> Self {
-        Self::load(&build_so_with("test-hooks", "load-so-plain"))
-    }
-
     fn load(path: &Path) -> Self {
         let c = CString::new(path.to_str().unwrap()).unwrap();
         let handle = unsafe { dlopen(c.as_ptr(), RTLD_NOW) };

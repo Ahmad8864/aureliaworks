@@ -1,7 +1,6 @@
 //! Builds embedded GameNetworkingSockets.
 
 use std::path::Path;
-use std::process::Command;
 
 fn main() {
     println!("cargo::rustc-check-cfg=cfg(gns)");
@@ -20,7 +19,23 @@ fn main() {
     }
     println!("cargo::rerun-if-changed=vendor/GameNetworkingSockets/CMakeLists.txt");
 
+    // Static and PIC; version script hides.
+    let openssl = openssl_src::Build::new().build();
+    let protobuf_root = protobuf_src::include()
+        .parent()
+        .expect("protobuf install dir")
+        .to_path_buf();
+    let protoc = protobuf_src::protoc();
+
+    let ossl_pc = openssl.lib_dir().join("pkgconfig");
+    // Fresh dir: no host-protobuf leftovers.
+    let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap()).join("gns-bundled");
+    let config_dir = protobuf_config(&out, &protobuf_root, &protoc);
     let dst = cmake::Config::new(gns)
+        .out_dir(&out)
+        // Only the bundled OpenSSL's pkg-config.
+        .env("PKG_CONFIG_LIBDIR", &ossl_pc)
+        .env("PKG_CONFIG_PATH", &ossl_pc)
         .profile("Release")
         .define("BUILD_STATIC_LIB", "ON")
         .define("BUILD_SHARED_LIB", "OFF")
@@ -30,6 +45,18 @@ fn main() {
         .define("ENABLE_ICE", "ON")
         .define("USE_STEAMWEBRTC", "OFF")
         .define("USE_CRYPTO", "OpenSSL")
+        .define("OPENSSL_ROOT_DIR", openssl.lib_dir().parent().unwrap())
+        .define("OPENSSL_INCLUDE_DIR", openssl.include_dir())
+        .define("OPENSSL_USE_STATIC_LIBS", "ON")
+        // Bundled OpenSSL 3 has both.
+        .define("OPENSSL_NEW_ENOUGH", "1")
+        .define("OPENSSL_HAS_25519_RAW", "1")
+        // Our config wins over the host's.
+        .define("Protobuf_DIR", &config_dir)
+        .define("Protobuf_INCLUDE_DIR", protobuf_src::include())
+        .define("Protobuf_LIBRARY", protobuf_root.join("lib/libprotobuf.a"))
+        .define("Protobuf_PROTOC_EXECUTABLE", &protoc)
+        .define("Protobuf_USE_STATIC_LIBS", "ON")
         .define("CMAKE_POSITION_INDEPENDENT_CODE", "ON")
         .define("CMAKE_C_VISIBILITY_PRESET", "hidden")
         .define("CMAKE_CXX_VISIBILITY_PRESET", "hidden")
@@ -55,31 +82,34 @@ fn main() {
         dst.join("build/src").display()
     );
     println!("cargo::rustc-link-lib=static=GameNetworkingSockets_s");
-    for flag in pkg_config_libs(&["protobuf", "libcrypto"]) {
-        if let Some(dir) = flag.strip_prefix("-L") {
-            println!("cargo::rustc-link-search=native={dir}");
-        } else if let Some(lib) = flag.strip_prefix("-l") {
-            println!("cargo::rustc-link-lib={lib}");
-        }
-    }
+    println!(
+        "cargo::rustc-link-search=native={}",
+        protobuf_root.join("lib").display()
+    );
+    println!("cargo::rustc-link-lib=static=protobuf");
+    println!(
+        "cargo::rustc-link-search=native={}",
+        openssl.lib_dir().display()
+    );
+    println!("cargo::rustc-link-lib=static=crypto");
     println!("cargo::rustc-link-lib=stdc++");
     println!("cargo::rustc-cfg=gns");
 }
 
-/// Link flags from pkg-config.
-fn pkg_config_libs(packages: &[&str]) -> Vec<String> {
-    let out = Command::new("pkg-config")
-        .arg("--libs")
-        .args(packages)
-        .output()
-        .expect("pkg-config is required to link GameNetworkingSockets");
-    assert!(
-        out.status.success(),
-        "pkg-config {packages:?} failed: {}",
-        String::from_utf8_lossy(&out.stderr)
+/// Config pointing at the bundled protobuf.
+fn protobuf_config(out: &Path, root: &Path, protoc: &Path) -> std::path::PathBuf {
+    let dir = out.join("protobuf-config");
+    std::fs::create_dir_all(&dir).expect("config dir");
+    let text = format!(
+        "set(Protobuf_USE_STATIC_LIBS ON)\n\
+         set(Protobuf_INCLUDE_DIR \"{inc}\" CACHE PATH \"\" FORCE)\n\
+         set(Protobuf_LIBRARY \"{lib}\" CACHE FILEPATH \"\" FORCE)\n\
+         set(Protobuf_PROTOC_EXECUTABLE \"{protoc}\" CACHE FILEPATH \"\" FORCE)\n\
+         include(\"${{CMAKE_ROOT}}/Modules/FindProtobuf.cmake\")\n",
+        inc = root.join("include").display(),
+        lib = root.join("lib/libprotobuf.a").display(),
+        protoc = protoc.display(),
     );
-    String::from_utf8_lossy(&out.stdout)
-        .split_whitespace()
-        .map(str::to_owned)
-        .collect()
+    std::fs::write(dir.join("protobuf-config.cmake"), text).expect("protobuf config");
+    dir
 }

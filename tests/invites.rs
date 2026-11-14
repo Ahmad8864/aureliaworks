@@ -124,7 +124,7 @@ fn invites_and_join_requests() {
         std::env::set_var(ipc::SOCKET_ENV, &socket);
         std::env::set_var("SteamAppId", "480");
     }
-    let lib = Lib::open_plain();
+    let lib = Lib::open();
     let create: CreateInterface = lib.sym("CreateInterface");
     let v = CString::new("SteamClient020").unwrap();
     let this = unsafe { create(v.as_ptr(), std::ptr::null_mut()) };
