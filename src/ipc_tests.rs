@@ -298,3 +298,40 @@ fn wire_golden_bytes() {
     assert_eq!(buf, [0x21, 0, 0, 0, 2, 1, 2]);
     assert_eq!(read_frame(&mut &buf[..]).unwrap(), (0x21, vec![1, 2]));
 }
+
+/// Daemon golden bytes for signaling.
+#[test]
+fn signaling_wire_format() {
+    assert_eq!(
+        Push::parse(&[115, 2, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0xAA]),
+        Some(Push::P2pSignal {
+            from: 0x0102,
+            rendezvous: vec![0xAA]
+        })
+    );
+    assert_eq!(
+        Push::parse(&[
+            116, 1, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0, 1, 0, 0, 0, b'x'
+        ]),
+        Some(Push::P2pSignalFailed {
+            from: 1,
+            error: 2,
+            close_reason: 3,
+            message: "x".into()
+        })
+    );
+    assert_eq!(Push::parse(&[115, 1, 0]), None);
+    assert_eq!(
+        NetworkConfig::parse(&[1, 0, 0, 0, 0, 0, 0, 0, 6, 0, 0, 0, 1, 0, 0, 0, b's']),
+        Some(NetworkConfig {
+            revision: 1,
+            ice_enable: 6,
+            stun: "s".into()
+        })
+    );
+    assert_eq!(
+        signal_payload(0x0102, &[0xAA]),
+        vec![2, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0xAA]
+    );
+    assert_eq!((cmd::P2P_SIGNAL, cmd::NETWORK_CONFIG), (115, 116));
+}

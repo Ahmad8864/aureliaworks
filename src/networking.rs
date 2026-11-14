@@ -44,7 +44,15 @@ mod imp {
             err: *mut c_char,
             err_len: i32,
         ) -> bool;
+        fn aurelia_gns_set_signaling(send: Signal) -> bool;
+        fn aurelia_gns_received_signal(msg: *const c_void, len: i32) -> bool;
+        fn aurelia_gns_configure(ice_enable: i32, stun: *const c_char) -> bool;
     }
+
+    type Signal = extern "C" fn(u64, *const c_void, i32);
+
+    /// Private addresses until Steam says.
+    const ICE_PRIVATE: i32 = 2;
 
     /// Wait for the first certificate.
     const FIRST_CERT_WAIT: Duration = Duration::from_secs(5);
@@ -64,6 +72,93 @@ mod imp {
             let bytes = unsafe { std::slice::from_raw_parts(data.cast::<u8>(), len) };
             state().post_callback(PIPE.load(Ordering::SeqCst), id, bytes);
         })
+    }
+
+    /// Signal from GNS to the daemon.
+    extern "C" fn send_signal(peer: u64, data: *const c_void, size: i32) {
+        crate::guard::guard("gns signal", (), || {
+            let len = usize::try_from(size).unwrap_or(0);
+            if data.is_null() || len == 0 {
+                return;
+            }
+            // SAFETY: GNS passes `size` readable bytes.
+            let bytes = unsafe { std::slice::from_raw_parts(data.cast::<u8>(), len) };
+            let Some(daemon) = ipc::current() else {
+                log::line("P2P signal dropped: no daemon");
+                return;
+            };
+            let body = ipc::signal_payload(peer, bytes);
+            // Never block GNS threads.
+            daemon.request_async(0, 0, ipc::cmd::P2P_SIGNAL, &body, |reply| {
+                if let Err(e) = reply {
+                    log::line(&format!("P2P signal not sent: {e}"));
+                }
+            });
+        })
+    }
+
+    /// Applies ICE policy and STUN.
+    pub fn configure(ice_enable: i32, stun: &str) -> bool {
+        let stun = std::ffi::CString::new(stun).unwrap_or_default();
+        // SAFETY: GNS is initialized; NUL-terminated.
+        unsafe { aurelia_gns_configure(ice_enable, stun.as_ptr()) }
+    }
+
+    /// Signaling now, Steam config later.
+    fn setup_p2p() {
+        static SETUP: Once = Once::new();
+        SETUP.call_once(|| {
+            // SAFETY: GNS is initialized.
+            unsafe { aurelia_gns_set_signaling(send_signal) };
+            configure(ICE_PRIVATE, "");
+            let fetch = || {
+                let reply = ipc::request(0, 0, ipc::cmd::NETWORK_CONFIG, &[]);
+                match reply.map(|b| ipc::NetworkConfig::parse(&b)) {
+                    Ok(Some(config)) => {
+                        configure(config.ice_enable, &config.stun);
+                        log::line(&format!(
+                            "SDR config {}: ICE {}, STUN {:?}",
+                            config.revision, config.ice_enable, config.stun
+                        ));
+                    }
+                    Ok(None) => log::line("SDR config malformed; private ICE only"),
+                    Err(e) => log::line(&format!("SDR config unavailable ({e}); private ICE only")),
+                }
+            };
+            let spawned = std::thread::Builder::new()
+                .name("aurelia-sdrconfig".into())
+                .spawn(move || crate::guard::guard("sdr config", (), fetch));
+            if let Err(e) = spawned {
+                log::line(&format!("no SDR config thread: {e}"));
+            }
+        });
+    }
+
+    /// Feeds daemon signal pushes to GNS.
+    pub fn deliver(pushes: &[ipc::Push]) {
+        let running = STARTED.lock().unwrap_or_else(|e| e.into_inner()).is_some();
+        for push in pushes {
+            match push {
+                ipc::Push::P2pSignal { from, rendezvous } if running => {
+                    let len = i32::try_from(rendezvous.len()).unwrap_or(0);
+                    // SAFETY: GNS is initialized.
+                    let ok =
+                        unsafe { aurelia_gns_received_signal(rendezvous.as_ptr().cast(), len) };
+                    if !ok {
+                        log::line(&format!("GNS rejected a P2P signal from {from}"));
+                    }
+                }
+                ipc::Push::P2pSignalFailed {
+                    from,
+                    error,
+                    close_reason,
+                    message,
+                } => log::line(&format!(
+                    "Steam could not signal {from}: error {error}, reason {close_reason} {message}"
+                )),
+                _ => {}
+            }
+        }
     }
 
     /// Starts GNS once as `steam_id`.
@@ -99,6 +194,7 @@ mod imp {
         let object = object_as(version, pipe, daemon.steam_id(), daemon.app_id());
         if !object.is_null() {
             keep_certificate();
+            setup_p2p();
         }
         object
     }
@@ -188,7 +284,7 @@ mod imp {
 }
 
 #[cfg(gns)]
-pub use imp::{install_certificate, object, object_as, pump, start};
+pub use imp::{configure, deliver, install_certificate, object, object_as, pump, start};
 
 /// Without GNS nothing is served.
 #[cfg(not(gns))]
@@ -198,6 +294,9 @@ pub fn object(_version: &str, _pipe: HSteamPipe) -> *mut c_void {
 
 #[cfg(not(gns))]
 pub fn pump() {}
+
+#[cfg(not(gns))]
+pub fn deliver(_pushes: &[crate::ipc::Push]) {}
 
 #[cfg(all(test, gns))]
 #[path = "networking_tests.rs"]

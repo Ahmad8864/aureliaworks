@@ -18,6 +18,10 @@ unsafe extern "C" {
     fn aurelia_gns_relay_status(utils: *mut c_void) -> i32;
     fn aurelia_gns_close(sockets: *mut c_void, conn: u32) -> bool;
     fn aurelia_gns_auth_status(sockets: *mut c_void) -> i32;
+    fn aurelia_gns_set_signaling(send: extern "C" fn(u64, *const c_void, i32)) -> bool;
+    fn aurelia_gns_received_signal(msg: *const c_void, len: i32) -> bool;
+    fn aurelia_gns_connect_p2p(sockets: *mut c_void, steam_id: u64) -> u32;
+    fn aurelia_gns_global_int(key: i32) -> i32;
 }
 
 #[test]
@@ -142,4 +146,53 @@ fn steam_cert_makes_authentication_current() {
     assert!(install_certificate(b"junk").is_err());
     install_certificate(&signed_cert(SID, APP, expiry)).unwrap();
     assert_eq!(unsafe { aurelia_gns_auth_status(sockets) }, CURRENT);
+}
+
+/// `k_ESteamNetworkingConfig_P2P_Transport_ICE_Enable`.
+const ICE_ENABLE: i32 = 104;
+
+#[test]
+fn configure_sets_ice_policy() {
+    let _lock = PIPE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    assert!(!object_as(UTILS, 0, SID, APP).is_null());
+    assert!(configure(6, "stun.example:3478"));
+    assert_eq!(unsafe { aurelia_gns_global_int(ICE_ENABLE) }, 6);
+    assert!(configure(2, ""));
+    assert_eq!(unsafe { aurelia_gns_global_int(ICE_ENABLE) }, 2);
+}
+
+static SIGNALS: std::sync::Mutex<Vec<(u64, Vec<u8>)>> = std::sync::Mutex::new(Vec::new());
+
+extern "C" fn capture(peer: u64, data: *const c_void, size: i32) {
+    let bytes = unsafe { std::slice::from_raw_parts(data.cast::<u8>(), size as usize) };
+    SIGNALS.lock().unwrap().push((peer, bytes.to_vec()));
+}
+
+#[test]
+fn p2p_connect_signals_the_peer() {
+    let _lock = PIPE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let sockets = object_as(SOCKETS, 0, SID, APP);
+    assert!(!sockets.is_null());
+    assert!(unsafe { aurelia_gns_set_signaling(capture) });
+    let conn = unsafe { aurelia_gns_connect_p2p(sockets, SID + 1) };
+    assert_ne!(conn, 0);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while SIGNALS.lock().unwrap().is_empty() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let signals = SIGNALS.lock().unwrap().clone();
+    assert!(!signals.is_empty(), "no signal sent");
+    assert!(
+        signals
+            .iter()
+            .all(|(peer, bytes)| *peer == SID + 1 && !bytes.is_empty())
+    );
+    assert!(unsafe { aurelia_gns_close(sockets, conn) });
+    // Garbage is refused, not crashed.
+    let junk = [0xFFu8; 8];
+    assert!(!unsafe { aurelia_gns_received_signal(junk.as_ptr().cast(), 8) });
+    deliver(&[crate::ipc::Push::P2pSignal {
+        from: SID + 1,
+        rendezvous: junk.to_vec(),
+    }]);
 }
