@@ -60,12 +60,28 @@ pub struct Store {
 }
 
 impl Store {
+    /// Path under `dir`, no symlinks.
     fn path(&self, name: &str) -> Option<PathBuf> {
-        Some(self.dir.join(normalize(name)?))
+        let rel = normalize(name)?;
+        let mut path = self.dir.clone();
+        for part in rel.split('/') {
+            path.push(part);
+            // Missing parts are fine.
+            if let Ok(meta) = std::fs::symlink_metadata(&path)
+                && meta.file_type().is_symlink()
+            {
+                log::once(
+                    &format!("cloud:symlink:{}", path.display()),
+                    &format!("Cloud file refused: {} is a symlink", path.display()),
+                );
+                return None;
+            }
+        }
+        Some(path)
     }
 
     fn meta(&self, name: &str) -> Option<std::fs::Metadata> {
-        let meta = std::fs::metadata(self.path(name)?).ok()?;
+        let meta = std::fs::symlink_metadata(self.path(name)?).ok()?;
         meta.is_file().then_some(meta)
     }
 
@@ -92,7 +108,7 @@ impl Store {
     pub fn read(&self, name: &str, out: &mut [u8]) -> Option<usize> {
         use std::io::Read;
         self.meta(name)?;
-        let mut file = std::fs::File::open(self.path(name)?).ok()?;
+        let mut file = open_no_follow(&self.path(name)?).ok()?;
         let mut n = 0;
         while n < out.len() {
             match file.read(&mut out[n..]) {
@@ -157,6 +173,18 @@ fn collect(root: &Path, dir: &Path, out: &mut Vec<(String, u64)>) {
     }
 }
 
+/// `O_NOFOLLOW` on Linux, all arches.
+const O_NOFOLLOW: i32 = 0o400_000;
+
+/// Opens without following a final symlink.
+fn open_no_follow(path: &Path) -> std::io::Result<std::fs::File> {
+    use std::os::unix::fs::OpenOptionsExt;
+    std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(O_NOFOLLOW)
+        .open(path)
+}
+
 fn write_atomic(path: &Path, data: &[u8]) -> std::io::Result<()> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
@@ -164,7 +192,14 @@ fn write_atomic(path: &Path, data: &[u8]) -> std::io::Result<()> {
     let mut tmp = path.as_os_str().to_owned();
     tmp.push(TEMP_SUFFIX);
     let tmp = PathBuf::from(tmp);
-    let result = std::fs::write(&tmp, data).and_then(|()| std::fs::rename(&tmp, path));
+    let _ = std::fs::remove_file(&tmp);
+    // Never write through a planted link.
+    let result = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&tmp)
+        .and_then(|mut f| std::io::Write::write_all(&mut f, data))
+        .and_then(|()| std::fs::rename(&tmp, path));
     if result.is_err() {
         let _ = std::fs::remove_file(&tmp);
     }
