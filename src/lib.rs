@@ -10,6 +10,7 @@ mod friends;
 mod global_stats;
 mod guard;
 mod iface;
+mod input;
 mod invites;
 pub mod ipc;
 mod leaderboards;

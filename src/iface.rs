@@ -74,6 +74,8 @@ fn implemented(version: &str, method: &str) -> Option<Slot> {
         user_stats::method(version, method)
     } else if version.starts_with("STEAMUGC_INTERFACE_VERSION") {
         ugc::method(version, method)
+    } else if matches!(version, "SteamInput006" | "SteamController008") {
+        crate::input::method(method)
     } else {
         None
     }

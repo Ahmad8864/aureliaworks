@@ -36,6 +36,8 @@ Ownership, DLC and app tickets come from the daemon, never from local files or g
 - `ISteamApps::GetAppOwner` returns the family member who lent the game under Family Sharing, else the player. The daemon asks Steam's family group for the lender and appends the owner to the ownership ticket answer only when the request asks for it, so older libraries keep getting a bare ticket. Unknown owner, no license or no daemon return an invalid `CSteamID`.
 - `ISteamAppTicket::GetAppOwnershipTicketData` copies the Steam-signed ownership ticket and reports where the AppID, SteamID and signature sit.
 - `ISteamUtils`: `GetAppID`, `GetServerRealTime`, `GetIPCountry` (Steam's logon country), `IsOverlayEnabled` is always false.
+- `ISteamUtils` also says honestly what is missing: `IsSteamRunningOnSteamDeck` and `IsSteamInBigPictureMode` are false, and `RunFrame` does nothing (callbacks are pumped by `Steam_BGetCallback`).
+- `SteamInput006` and `SteamController008` have method tables but no Steam Input behind them, since controller remapping needs Valve's client. `Init` returns false, no controllers are connected, handles and origins are 0, strings are empty, and action data is all zeros, so games fall back to their own controller input.
 
 Answers are cached per daemon connection, so per-frame checks don't reach Steam. When the connection is lost the cache is dropped and every call fails closed (false, 0, empty string, `k_EResultNoConnection`).
 
