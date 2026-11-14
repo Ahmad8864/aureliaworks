@@ -173,15 +173,12 @@ fn collect(root: &Path, dir: &Path, out: &mut Vec<(String, u64)>) {
     }
 }
 
-/// `O_NOFOLLOW` on Linux, all arches.
-const O_NOFOLLOW: i32 = 0o400_000;
-
 /// Opens without following a final symlink.
 fn open_no_follow(path: &Path) -> std::io::Result<std::fs::File> {
     use std::os::unix::fs::OpenOptionsExt;
     std::fs::OpenOptions::new()
         .read(true)
-        .custom_flags(O_NOFOLLOW)
+        .custom_flags(libc::O_NOFOLLOW)
         .open(path)
 }
 
