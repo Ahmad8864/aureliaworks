@@ -67,6 +67,11 @@ __attribute__((visibility("hidden"))) void aurelia_gns_run_callbacks() {
 
 // Test helpers below.
 
+__attribute__((visibility("hidden"))) int32_t aurelia_gns_auth_status(void *sockets) {
+	auto *s = static_cast<ISteamNetworkingSockets *>(sockets);
+	return (int32_t)s->GetAuthenticationStatus(nullptr);
+}
+
 __attribute__((visibility("hidden"))) bool
 aurelia_gns_socket_pair(void *sockets, uint32_t *a, uint32_t *b) {
 	auto *s = static_cast<ISteamNetworkingSockets *>(sockets);

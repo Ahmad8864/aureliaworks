@@ -19,6 +19,8 @@ pub mod log;
 mod matchmaking;
 mod microtxn;
 pub mod networking;
+#[cfg_attr(not(gns), allow(dead_code))]
+mod networking_cert;
 mod pushes;
 mod remote_storage;
 pub mod state;

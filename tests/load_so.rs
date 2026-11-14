@@ -7,12 +7,26 @@ use std::ffi::CString;
 use aurelia_steamworks_abi::SteamApiCallCompleted;
 use common::*;
 
+/// Valid SteamID for GNS identities.
+const SID: u64 = 76_561_197_960_287_930;
+
+/// Certificates for app 480 only.
+fn answer(command: u8, _body: &[u8]) -> (u8, Vec<u8>) {
+    if command != ipc::NETWORKING_CERT {
+        return (ipc::status::UNSUPPORTED, Vec::new());
+    }
+    let expiry = unix_now() + 86_400;
+    let mut body = expiry.to_le_bytes().to_vec();
+    ipc::put_blob(&mut body, &signed_cert(SID, 480, expiry));
+    (ipc::status::OK, body)
+}
+
 #[test]
 fn loaded_so_serves_pipes_users_and_callbacks() {
     let log = std::env::temp_dir().join(format!("aurelia-steamworks-{}.log", std::process::id()));
     let _ = std::fs::remove_file(&log);
     let socket = std::env::temp_dir().join(format!("aurelia-sw-load-{}.sock", std::process::id()));
-    fake_daemon(&socket, ipc::welcome::OK);
+    fake_daemon_answering(&socket, ipc::welcome::OK, SID, answer);
     // SAFETY: single test, set before loading.
     unsafe {
         std::env::set_var("AURELIA_STEAMWORKS_LOG", &log);
@@ -146,6 +160,8 @@ fn loaded_so_serves_pipes_users_and_callbacks() {
     );
     assert!(text.contains("connected to daemon for app 480"), "{text}");
     assert!(!text.contains("SteamNetworkingSockets012"), "{text}");
+    #[cfg(all(feature = "networking", target_arch = "x86_64"))]
+    assert!(text.contains("networking certificate installed"), "{text}");
     let _ = std::fs::remove_file(&log);
     let _ = std::fs::remove_file(&socket);
 }
@@ -188,7 +204,7 @@ mod i386 {
         let (eax, left) = call_sret(get_id, id.as_mut_ptr(), user_obj.this);
         assert_eq!(eax, id.as_ptr() as u32);
         assert_eq!(left, 4, "callee pops sret pointer");
-        assert_eq!(id, 7u64.to_le_bytes(), "welcome SteamID");
+        assert_eq!(id, SID.to_le_bytes(), "welcome SteamID");
 
         let friends_v = CString::new("SteamFriends017").unwrap();
         let friends = unsafe {

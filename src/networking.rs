@@ -20,8 +20,11 @@ pub fn serves(version: &str) -> bool {
 mod imp {
     use super::*;
     use std::ffi::c_char;
-    use std::sync::Mutex;
     use std::sync::atomic::{AtomicI32, Ordering};
+    use std::sync::{Mutex, Once, mpsc};
+    use std::time::Duration;
+
+    use crate::networking_cert;
 
     use crate::state::state;
     use crate::{ipc, log};
@@ -34,7 +37,17 @@ mod imp {
         fn aurelia_gns_utils() -> *mut c_void;
         fn aurelia_gns_messages() -> *mut c_void;
         fn aurelia_gns_run_callbacks();
+        fn aurelia_gns_set_app_id(app_id: u32);
+        fn aurelia_gns_set_steam_certificate(
+            cert: *const c_void,
+            len: i32,
+            err: *mut c_char,
+            err_len: i32,
+        ) -> bool;
     }
+
+    /// Wait for the first certificate.
+    const FIRST_CERT_WAIT: Duration = Duration::from_secs(5);
 
     /// Pipe receiving networking callbacks.
     static PIPE: AtomicI32 = AtomicI32::new(0);
@@ -53,8 +66,8 @@ mod imp {
         })
     }
 
-    /// Starts GNS once with `steam_id`.
-    pub fn start(steam_id: u64) -> Result<(), String> {
+    /// Starts GNS once as `steam_id`.
+    pub fn start(steam_id: u64, app_id: u32) -> Result<(), String> {
         let mut started = STARTED.lock().unwrap_or_else(|e| e.into_inner());
         match *started {
             Some(id) if id == steam_id => return Ok(()),
@@ -69,22 +82,30 @@ mod imp {
             let msg = unsafe { std::ffi::CStr::from_ptr(err.as_ptr()) };
             return Err(msg.to_string_lossy().into_owned());
         }
+        if app_id != 0 {
+            // SAFETY: GNS is initialized.
+            unsafe { aurelia_gns_set_app_id(app_id) };
+        }
         *started = Some(steam_id);
         Ok(())
     }
 
     /// Interface object, or null.
     pub fn object(version: &str, pipe: HSteamPipe) -> *mut c_void {
-        let Some(steam_id) = ipc::current().map(|d| d.steam_id()) else {
+        let Some(daemon) = ipc::current() else {
             log::line(&format!("refused {version}: no daemon session"));
             return std::ptr::null_mut();
         };
-        object_as(version, pipe, steam_id)
+        let object = object_as(version, pipe, daemon.steam_id(), daemon.app_id());
+        if !object.is_null() {
+            keep_certificate();
+        }
+        object
     }
 
-    /// [`object`] with a known SteamID.
-    pub fn object_as(version: &str, pipe: HSteamPipe, steam_id: u64) -> *mut c_void {
-        if let Err(e) = start(steam_id) {
+    /// [`object`] with a known account.
+    pub fn object_as(version: &str, pipe: HSteamPipe, steam_id: u64, app_id: u32) -> *mut c_void {
+        if let Err(e) = start(steam_id, app_id) {
             log::line(&format!("refused {version}: GNS init failed: {e}"));
             return std::ptr::null_mut();
         }
@@ -104,6 +125,58 @@ mod imp {
         }
     }
 
+    /// Hands GNS a signed certificate.
+    pub fn install_certificate(signed: &[u8]) -> Result<(), String> {
+        let len = i32::try_from(signed.len()).map_err(|_| "certificate too large".to_string())?;
+        let mut err = [0 as c_char; 1024];
+        // SAFETY: lengths match the buffers.
+        let ok = unsafe {
+            aurelia_gns_set_steam_certificate(signed.as_ptr().cast(), len, err.as_mut_ptr(), 1024)
+        };
+        if ok {
+            return Ok(());
+        }
+        // SAFETY: shim NUL-terminates the buffer.
+        let msg = unsafe { std::ffi::CStr::from_ptr(err.as_ptr()) };
+        Err(msg.to_string_lossy().into_owned())
+    }
+
+    /// Fetches and renews certificates forever.
+    fn keep_certificate() {
+        static KEEPER: Once = Once::new();
+        KEEPER.call_once(|| {
+            let (tx, rx) = mpsc::channel::<()>();
+            let spawned = std::thread::Builder::new()
+                .name("aurelia-netcert".into())
+                .spawn(move || {
+                    let mut failures = 0;
+                    let mut first = Some(tx);
+                    loop {
+                        let next = crate::guard::guard("networking cert", None, || {
+                            networking_cert::step(
+                                networking_cert::fetch,
+                                install_certificate,
+                                networking_cert::now(),
+                                &mut failures,
+                            )
+                        });
+                        if let Some(tx) = first.take() {
+                            let _ = tx.send(());
+                        }
+                        match next {
+                            Some(wait) => std::thread::sleep(wait),
+                            None => break,
+                        }
+                    }
+                });
+            match spawned {
+                // Connections need it early.
+                Ok(_) => drop(rx.recv_timeout(FIRST_CERT_WAIT)),
+                Err(e) => log::line(&format!("no certificate thread: {e}")),
+            }
+        });
+    }
+
     /// Queue pending GNS callbacks.
     pub fn pump() {
         let running = STARTED.lock().unwrap_or_else(|e| e.into_inner()).is_some();
@@ -115,7 +188,7 @@ mod imp {
 }
 
 #[cfg(gns)]
-pub use imp::{object, object_as, pump, start};
+pub use imp::{install_certificate, object, object_as, pump, start};
 
 /// Without GNS nothing is served.
 #[cfg(not(gns))]
