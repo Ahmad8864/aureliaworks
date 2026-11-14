@@ -133,7 +133,7 @@ fn create_join_list_and_chat() {
         std::env::set_var(ipc::SOCKET_ENV, &socket);
         std::env::set_var("SteamAppId", "480");
     }
-    let lib = Lib::open();
+    let lib = Lib::open_plain();
     let create_iface: CreateInterface = lib.sym("CreateInterface");
     let get: BGetCallback = lib.sym("Steam_BGetCallback");
     let free: FreeLastCallback = lib.sym("Steam_FreeLastCallback");

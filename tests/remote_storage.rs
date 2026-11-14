@@ -76,7 +76,7 @@ fn game_writes_lists_and_reads_cloud_files() {
         std::env::set_var(ipc::SOCKET_ENV, &socket);
         std::env::set_var("SteamAppId", "480");
     }
-    let lib = Lib::open();
+    let lib = Lib::open_plain();
     let create: CreateInterface = lib.sym("CreateInterface");
     let v = CString::new("SteamClient020").unwrap();
     let client = Object {

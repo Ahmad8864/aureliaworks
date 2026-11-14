@@ -33,7 +33,12 @@ const FEATURES: &str = if cfg!(feature = "networking") {
 };
 
 pub fn build_so() -> PathBuf {
-    let target = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("load-so");
+    build_so_with(FEATURES, "load-so")
+}
+
+/// Builds with `features` into `dir`.
+fn build_so_with(features: &str, dir: &str) -> PathBuf {
+    let target = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(dir);
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
     let status = Command::new(cargo)
         .args([
@@ -41,7 +46,7 @@ pub fn build_so() -> PathBuf {
             "--lib",
             "--no-default-features",
             "--features",
-            FEATURES,
+            features,
             "--target",
             TRIPLE,
             "--manifest-path",
@@ -59,7 +64,17 @@ pub struct Lib(pub *mut c_void);
 
 impl Lib {
     pub fn open() -> Self {
-        let path = build_so();
+        Self::load(&build_so())
+    }
+
+    /// Without GNS, for rlib-linked tests.
+    ///
+    /// Two GNS copies share host protobuf.
+    pub fn open_plain() -> Self {
+        Self::load(&build_so_with("test-hooks", "load-so-plain"))
+    }
+
+    fn load(path: &Path) -> Self {
         let c = CString::new(path.to_str().unwrap()).unwrap();
         let handle = unsafe { dlopen(c.as_ptr(), RTLD_NOW) };
         if handle.is_null() {
