@@ -34,7 +34,8 @@ enum Key {
 enum Entry {
     Loading,
     Ready(i32),
-    Failed,
+    /// Failed on this connection.
+    Failed(usize),
 }
 
 /// One decoded RGBA image.
@@ -94,22 +95,35 @@ fn register(key: Key, image: Image) -> i32 {
     handle
 }
 
+/// Connection identity for retries.
+fn conn_of(daemon: &Arc<ipc::Daemon>) -> usize {
+    Arc::as_ptr(daemon) as usize
+}
+
+/// Known answer, else marks loading.
+fn lookup(key: &Key, conn: usize, loading: i32) -> Option<i32> {
+    let mut images = images();
+    match images.by_key.get(key) {
+        Some(Entry::Ready(handle)) => Some(*handle),
+        Some(Entry::Loading) => Some(loading),
+        // Retry once per reconnect.
+        Some(Entry::Failed(at)) if *at == conn => Some(0),
+        _ => {
+            images.by_key.insert(key.clone(), Entry::Loading);
+            None
+        }
+    }
+}
+
 /// Handle, -1 while loading, 0 none.
 pub fn avatar(pipe: HSteamPipe, user: HSteamUser, steam_id: u64, size: u8) -> i32 {
     let Some(daemon) = ipc::current() else {
         return 0;
     };
     let key = Key::Avatar(steam_id, size);
-    {
-        let mut images = images();
-        match images.by_key.get(&key) {
-            Some(Entry::Ready(handle)) => return *handle,
-            Some(Entry::Loading) => return LOADING,
-            Some(Entry::Failed) => return 0,
-            None => {
-                images.by_key.insert(key.clone(), Entry::Loading);
-            }
-        }
+    let conn = conn_of(&daemon);
+    if let Some(known) = lookup(&key, conn, LOADING) {
+        return known;
     }
     let mut body = steam_id.to_le_bytes().to_vec();
     body.push(size);
@@ -118,7 +132,7 @@ pub fn avatar(pipe: HSteamPipe, user: HSteamUser, steam_id: u64, size: u8) -> i3
             Ok(Some(image)) => image,
             outcome => {
                 log::line(&format!("avatar of {steam_id}: {outcome:?}"));
-                images().by_key.insert(key, Entry::Failed);
+                images().by_key.insert(key, Entry::Failed(conn));
                 return;
             }
         };
@@ -147,15 +161,9 @@ pub fn achievement_icon(pipe: HSteamPipe, user: HSteamUser, name: &str, achieved
         return 0;
     };
     let key = Key::Icon(name.to_string(), achieved);
-    {
-        let mut images = images();
-        match images.by_key.get(&key) {
-            Some(Entry::Ready(handle)) => return *handle,
-            Some(Entry::Loading | Entry::Failed) => return 0,
-            None => {
-                images.by_key.insert(key.clone(), Entry::Loading);
-            }
-        }
+    let conn = conn_of(&daemon);
+    if let Some(known) = lookup(&key, conn, 0) {
+        return known;
     }
     let game = u64::from(daemon.app_id());
     let name = name.to_string();
@@ -166,7 +174,7 @@ pub fn achievement_icon(pipe: HSteamPipe, user: HSteamUser, name: &str, achieved
             Ok(Some(image)) => register(key, image),
             outcome => {
                 log::line(&format!("icon of {name}: {outcome:?}"));
-                images().by_key.insert(key, Entry::Failed);
+                images().by_key.insert(key, Entry::Failed(conn));
                 0
             }
         };
@@ -223,6 +231,18 @@ mod tests {
         assert!(a > 0 && b > 0 && a != b);
         assert_eq!(image(b).unwrap().width, 1);
         assert!(image(0).is_none());
+    }
+
+    #[test]
+    fn failures_retry_once_per_connection() {
+        let key = Key::Avatar(42, LARGE);
+        assert_eq!(lookup(&key, 1, LOADING), None, "first fetch");
+        assert_eq!(lookup(&key, 1, LOADING), Some(LOADING));
+        images().by_key.insert(key.clone(), Entry::Failed(1));
+        assert_eq!(lookup(&key, 1, LOADING), Some(0), "same connection");
+        assert_eq!(lookup(&key, 2, LOADING), None, "retry after reconnect");
+        images().by_key.insert(key.clone(), Entry::Failed(2));
+        assert_eq!(lookup(&key, 2, LOADING), Some(0), "only once");
     }
 
     #[test]

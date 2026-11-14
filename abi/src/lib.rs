@@ -71,6 +71,44 @@ const STRING_RETURNS: &[(&str, &[&str])] = &[
     ("SteamUtils", &["GetIPCountry", "GetSteamUILanguage"]),
 ];
 
+/// String slots of tableless versions.
+///
+/// Indexes from preprocessed SDK headers.
+pub const TABLELESS_STRING_SLOTS: &[(&str, &[usize])] = &[
+    ("SteamController005", &[24, 25]),
+    ("SteamController006", &[28, 29]),
+    ("SteamController007", &[17, 18, 29, 30]),
+    ("SteamInput001", &[17, 18, 29, 30]),
+    ("SteamInput002", &[17, 18, 29, 30]),
+    ("SteamInput005", &[19, 23, 24, 25, 26, 27, 40, 41]),
+    ("SteamInput007", &[19, 23, 24, 25, 26, 27, 40, 41]),
+    ("SteamMatchMaking001", &[15, 17]),
+    ("SteamMatchMaking002", &[12, 14]),
+    ("SteamMatchMaking003", &[15, 17]),
+    ("SteamMatchMaking004", &[15, 17]),
+    ("SteamMatchMaking005", &[16, 18]),
+    ("SteamMatchMaking006", &[15, 17]),
+    ("SteamMatchMaking007", &[16, 21]),
+    ("SteamMatchMaking008", &[18, 23]),
+    ("SteamNetworkingUtils004", &[18]),
+    ("STEAMREMOTEPLAY_INTERFACE_VERSION001", &[3]),
+    ("STEAMREMOTEPLAY_INTERFACE_VERSION002", &[3]),
+    ("STEAMREMOTEPLAY_INTERFACE_VERSION003", &[3]),
+    ("STEAMREMOTEPLAY_INTERFACE_VERSION004", &[8]),
+    ("STEAMUSERSTATS_INTERFACE_VERSION001", &[1, 4, 6, 21]),
+    ("STEAMUSERSTATS_INTERFACE_VERSION002", &[1, 4, 16]),
+    ("SteamUtils001", &[4]),
+];
+
+/// Return class of a tableless slot.
+pub fn tableless_return_kind(version: &str, index: usize) -> Ret {
+    let strings = TABLELESS_STRING_SLOTS
+        .iter()
+        .find(|(v, _)| *v == version)
+        .is_some_and(|(_, slots)| slots.contains(&index));
+    if strings { Ret::Str } else { Ret::Int }
+}
+
 /// Version without its number.
 pub fn family(version: &str) -> &str {
     version.trim_end_matches(|c: char| c.is_ascii_digit())
@@ -5630,6 +5668,20 @@ mod tests {
                 "{family}::{name}"
             );
         }
+    }
+
+    #[test]
+    fn tableless_string_slots_are_tableless_and_known() {
+        for (version, indexes) in TABLELESS_STRING_SLOTS {
+            assert!(slots(version).is_none(), "{version} has a table");
+            assert!(KNOWN_INTERFACES.contains(version), "{version}");
+            assert!(indexes.windows(2).all(|w| w[0] < w[1]), "{version}");
+            for &i in *indexes {
+                assert_eq!(tableless_return_kind(version, i), Ret::Str);
+            }
+        }
+        assert_eq!(tableless_return_kind("SteamUtils001", 3), Ret::Int);
+        assert_eq!(tableless_return_kind("SteamVideo999", 0), Ret::Int);
     }
 
     #[test]
