@@ -29,5 +29,9 @@ Every declaration in the `aurelia-steamworks-abi` crate (`abi/src/lib.rs`) is wr
 | `LobbyEnter_t` (504, 20 bytes), `LobbyDataUpdate_t` (505, 20), `LobbyChatUpdate_t` (506, 28), `LobbyChatMsg_t` (507, 24), `LobbyMatchList_t` (510, 4), `LobbyCreated_t` (513, 12; `m_ulSteamIDLobby` at 4): ids, sizes and field offsets | A C++ probe compiled against gbe_fork `sdk/steam` headers with `g++` and `g++ -m32`; both architectures agree |
 | `EChatMemberStateChange` Entered 1 / Left 2, `EChatEntryType` ChatMsg 1, `EChatRoomEnterResponse` Success 1, `ELobbyComparison` and `ELobbyType` values | The same probe |
 | Lobby list filter types (string 0, numerical 1, slots 2, near value 3, distance 4) on the CM wire | SteamKit2 `SteamMatchmaking` handler (`ELobbyFilterType`) |
+| `GetAuthSessionTicketResponse_t`: callback ID 163, 8 bytes (`HAuthTicket` at 0, `EResult` at 4); `GetTicketForWebApiResponse_t`: callback ID 168, 2572 bytes (`EResult` at 4, ticket length at 8, 2560-byte ticket buffer at 12); `ValidateAuthTicketResponse_t`: callback ID 143, 20 bytes (`EAuthSessionResponse` at 8, owner `CSteamID` at 12); `HAuthTicket` 4 bytes, invalid value 0; all identical on i386 and x86_64 | A C++ probe compiled against gbe_fork `sdk/steam` headers with `g++` and `g++ -m32` (printed `sizeof`/`offsetof`) |
+| Parameters of `GetAuthSessionTicket` (buffer, capacity, written length; `SteamUser022` and later add a remote identity pointer), `GetAuthTicketForWebApi` (identity C string, `SteamUser023`), `CancelAuthTicket` (handle) | gbe_fork `sdk/steam/isteamuser*.h`, compared with grep |
+| `EAuthSessionResponse` 0 is OK | gbe_fork `sdk/steam/steamclientpublic.h` |
+| Verdicts on our own tickets (`ClientTicketAuthComplete`) carry the validating SteamID, owner and response | node-steam-user `components/appauth.js` (`authTicketStatus`) |
 
 When adding an interface, add a row here.

@@ -1,6 +1,7 @@
 //! Stand-in steamclient.so.
 
 mod apps;
+mod auth_tickets;
 mod client;
 pub mod cloud;
 pub mod exports;

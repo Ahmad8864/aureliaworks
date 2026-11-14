@@ -9,7 +9,7 @@ use aurelia_steamworks_abi::{
 };
 
 use crate::stubs::{self, STUB_SLOTS};
-use crate::{apps, client, log, matchmaking, remote_storage, user, utils};
+use crate::{apps, auth_tickets, client, log, matchmaking, remote_storage, user, utils};
 
 /// C++ object: vtable pointer first.
 #[repr(C)]
@@ -54,7 +54,7 @@ fn implemented(version: &str, method: &str) -> Option<Slot> {
     } else if version.starts_with("SteamUtils") {
         utils::method(method)
     } else if version.starts_with("SteamUser") {
-        user::method(method)
+        user::method(method).or_else(|| auth_tickets::method(method))
     } else if version.starts_with("STEAMAPPS_INTERFACE_VERSION") {
         apps::method(method)
     } else if version.starts_with("STEAMAPPTICKET_INTERFACE_VERSION") {
