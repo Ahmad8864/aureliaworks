@@ -90,6 +90,9 @@ pub mod cmd {
     pub const LOBBY_INVITE: u8 = 96;
     /// SDR range is 110-114.
     pub const NETWORKING_CERT: u8 = 110;
+    /// SDR signaling range is 115-119.
+    pub const P2P_SIGNAL: u8 = 115;
+    pub const NETWORK_CONFIG: u8 = 116;
 }
 
 /// Cloud info flag bits.
@@ -154,6 +157,9 @@ pub mod push {
     pub const JOIN_CONNECT: u8 = 95;
     /// Join a friend's lobby.
     pub const JOIN_LOBBY: u8 = 96;
+    /// Signal from a peer.
+    pub const P2P_SIGNAL: u8 = 115;
+    pub const P2P_SIGNAL_FAILED: u8 = 116;
 }
 
 /// Auth ticket kinds.
@@ -332,6 +338,18 @@ pub enum Push {
         lobby: u64,
         friend: u64,
     },
+    /// Serialized GNS rendezvous.
+    P2pSignal {
+        from: u64,
+        rendezvous: Vec<u8>,
+    },
+    /// Steam could not deliver.
+    P2pSignalFailed {
+        from: u64,
+        error: u32,
+        close_reason: u32,
+        message: String,
+    },
     Unknown(u8),
 }
 
@@ -370,6 +388,16 @@ impl Push {
             push::JOIN_LOBBY => Some(Self::JoinLobby {
                 lobby: f.u64()?,
                 friend: f.u64()?,
+            }),
+            push::P2P_SIGNAL => Some(Self::P2pSignal {
+                from: f.u64()?,
+                rendezvous: f.blob()?.to_vec(),
+            }),
+            push::P2P_SIGNAL_FAILED => Some(Self::P2pSignalFailed {
+                from: f.u64()?,
+                error: f.u32()?,
+                close_reason: f.u32()?,
+                message: String::from_utf8_lossy(f.blob()?).into_owned(),
             }),
             other => Some(Self::Unknown(other)),
         }
@@ -621,6 +649,34 @@ impl AppInfo {
             language: text(f.blob()?),
         })
     }
+}
+
+/// GNS settings from the daemon.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NetworkConfig {
+    pub revision: u64,
+    /// ICE enable bits.
+    pub ice_enable: i32,
+    /// Comma-separated STUN servers.
+    pub stun: String,
+}
+
+impl NetworkConfig {
+    pub fn parse(bytes: &[u8]) -> Option<Self> {
+        let mut f = Fields::new(bytes);
+        Some(Self {
+            revision: f.u64()?,
+            ice_enable: f.u32()? as i32,
+            stun: String::from_utf8_lossy(f.blob()?).into_owned(),
+        })
+    }
+}
+
+/// Signal request body.
+pub fn signal_payload(to: u64, signal: &[u8]) -> Vec<u8> {
+    let mut out = to.to_le_bytes().to_vec();
+    put_blob(&mut out, signal);
+    out
 }
 
 /// Server time and logon country.
