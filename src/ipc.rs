@@ -64,6 +64,10 @@ pub mod cmd {
     /// Stats range is 30-39.
     pub const USER_STATS: u8 = 30;
     pub const STORE_STATS: u8 = 31;
+    pub const FRIENDS: u8 = 50;
+    pub const SET_RICH_PRESENCE: u8 = 51;
+    pub const FRIEND_RICH_PRESENCE: u8 = 52;
+    pub const OPEN_URL: u8 = 53;
 }
 
 /// Cloud info flag bits.
@@ -442,6 +446,49 @@ impl StatsSnapshot {
     }
 }
 
+/// One roster entry.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FriendEntry {
+    pub steam_id: u64,
+    pub relationship: u32,
+    pub state: u32,
+    pub game_app_id: u32,
+    pub name: String,
+}
+
+/// Own persona and roster.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Friends {
+    pub name: String,
+    pub state: u32,
+    pub entries: Vec<FriendEntry>,
+}
+
+impl Friends {
+    pub fn parse(bytes: &[u8]) -> Option<Self> {
+        let mut f = Fields::new(bytes);
+        let text = |b: &[u8]| String::from_utf8_lossy(b).into_owned();
+        let name = text(f.blob()?);
+        let state = f.u32()?;
+        let count = f.u32()?;
+        let mut entries = Vec::new();
+        for _ in 0..count {
+            entries.push(FriendEntry {
+                steam_id: f.u64()?,
+                relationship: f.u32()?,
+                state: f.u32()?,
+                game_app_id: f.u32()?,
+                name: text(f.blob()?),
+            });
+        }
+        Some(Self {
+            name,
+            state,
+            entries,
+        })
+    }
+}
+
 /// Store request body.
 pub fn store_payload(crc: u32, reset: bool, changes: &[(u32, u32)]) -> Vec<u8> {
     let mut out = crc.to_le_bytes().to_vec();
@@ -451,6 +498,17 @@ pub fn store_payload(crc: u32, reset: bool, changes: &[(u32, u32)]) -> Vec<u8> {
     for (id, value) in changes.iter().take(count as usize) {
         out.extend_from_slice(&id.to_le_bytes());
         out.extend_from_slice(&value.to_le_bytes());
+    }
+    out
+}
+
+/// Key/value pairs body.
+pub fn pairs_payload(pairs: &[(String, String)]) -> Vec<u8> {
+    let count = u32::try_from(pairs.len()).unwrap_or(u32::MAX);
+    let mut out = count.to_le_bytes().to_vec();
+    for (key, value) in pairs.iter().take(count as usize) {
+        put_blob(&mut out, key.as_bytes());
+        put_blob(&mut out, value.as_bytes());
     }
     out
 }
@@ -478,6 +536,18 @@ impl StoreReply {
             reverted,
         })
     }
+}
+
+/// Parses a key/value list.
+pub fn parse_pairs(bytes: &[u8]) -> Option<Vec<(String, String)>> {
+    let mut f = Fields::new(bytes);
+    let text = |b: &[u8]| String::from_utf8_lossy(b).into_owned();
+    let count = f.u32()?;
+    let mut out = Vec::new();
+    for _ in 0..count {
+        out.push((text(f.blob()?), text(f.blob()?)));
+    }
+    Some(out)
 }
 
 type Done = Box<dyn FnOnce(Reply) + Send>;

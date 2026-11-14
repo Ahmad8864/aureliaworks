@@ -69,9 +69,17 @@ The file methods work on the app's Cloud folder that the daemon names (`<Steam>/
 
 Writes (`SetStat`, `SetAchievement`, `ClearAchievement`, `StoreStats`) only work when the user turned them on with `aurelia config steamworks-client --stats-writes on`; otherwise they return false and nothing is sent. `StoreStats` sends the changed stats and achievement masks with `ClientStoreUserStats2`, then posts `UserStatsStored_t` and one `UserAchievementStored_t` per new unlock. Values Steam rejects are reverted. `ResetAllStats` always returns false so a game can't wipe the account. Global stats, achievement percentages and leaderboards are not implemented yet and fail closed.
 
+## Friends
+
+`ISteamFriends` (`SteamFriends002`–`018`) answers from the daemon's friends roster: `GetPersonaName`, `GetPersonaState`, `GetFriendCount`, `GetFriendByIndex`, `HasFriend`, `GetFriendRelationship`, `GetFriendPersonaState`, `GetFriendPersonaName` and `GetFriendGamePlayed` (game ID only). The roster is cached for 10 s per connection.
+
+Rich presence: `SetRichPresence` and `ClearRichPresence` keep the game's keys locally (Steam's limits: 30 keys, 63-byte keys, 255-byte values) and send the full set to the daemon when it changes, which uploads it to Steam for this game. `RequestFriendRichPresence` asks Steam through the daemon and queues `FriendRichPresenceUpdate_t` (336) when the answer arrives; `GetFriendRichPresence` and the key enumeration read that cache (or the game's own keys for the user's SteamID).
+
+There is no overlay. `ActivateGameOverlayToWebPage`, `ActivateGameOverlayToStore` and the profile/achievement dialogs ask the daemon to open the page in a browser (http and https only; the daemon logs the URL when it cannot); other dialogs only log a hint. Avatars, invites and joining a friend's game are not implemented yet.
+
 ## Tests
 
-`cargo test` (add `--features networking` for the GNS tests) runs the unit tests, `tests/auth_tickets.rs` (session and web API tickets, verdicts, failures and cancels against a scripted fake daemon), `tests/licensing.rs` (every licensing call against a scripted fake daemon: owned, not owned and after the daemon hangs up), and `tests/load_so.rs`, which builds the cdylib with the `test-hooks` feature, loads it with `dlopen` the way `lsteamclient` does, creates a pipe and user through the `SteamClient020` vtable and receives a queued callback and a call result. The `test-hooks` feature adds `AureliaSteamworks_Test*` exports to queue callbacks; never ship a build with it.
+`cargo test` (add `--features networking` for the GNS tests) runs the unit tests, `tests/friends.rs` (roster, rich presence and overlay fallback against a scripted fake daemon), `tests/auth_tickets.rs` (session and web API tickets, verdicts, failures and cancels against a scripted fake daemon), `tests/licensing.rs` (every licensing call against a scripted fake daemon: owned, not owned and after the daemon hangs up), and `tests/load_so.rs`, which builds the cdylib with the `test-hooks` feature, loads it with `dlopen` the way `lsteamclient` does, creates a pipe and user through the `SteamClient020` vtable and receives a queued callback and a call result. The `test-hooks` feature adds `AureliaSteamworks_Test*` exports to queue callbacks; never ship a build with it.
 
 ## 32-bit build (`sdk32`)
 

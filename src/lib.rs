@@ -5,6 +5,7 @@ mod auth_tickets;
 mod client;
 pub mod cloud;
 pub mod exports;
+mod friends;
 mod guard;
 mod iface;
 pub mod ipc;
