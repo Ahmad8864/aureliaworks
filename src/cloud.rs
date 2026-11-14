@@ -91,7 +91,7 @@ impl Store {
             log::once(
                 "cloud:read-only",
                 "Cloud write refused: writes are off \
-                 (aurelia config steamworks-client --cloud-write on)",
+                 (aurelia config aureliaworks --cloud-write on)",
             );
             return false;
         }

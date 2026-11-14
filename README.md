@@ -65,7 +65,7 @@ The file methods work on the app's Cloud folder that the daemon names (`<Steam>/
 `GetQuota` reports the app's Cloud quota from PICS (`ufs/quota`) as the total and that quota minus the bytes in the Cloud folder as available. It returns false when the app has no quota or the daemon is unreachable; versions before 014 get the values clamped to `int32`.
 
 - Reads (`FileRead`, `FileExists`, `GetFileSize`, `GetFileTimestamp`, `GetFileCount`, `GetFileNameAndSize`) always work while the daemon has a session.
-- Writes are off by default. `FileWrite` succeeds only after `aurelia config steamworks-client --cloud-write on`; it writes atomically and new files are uploaded by the after-exit sync.
+- Writes are off by default. `FileWrite` succeeds only after `aurelia config aureliaworks --cloud-write on`; it writes atomically and new files are uploaded by the after-exit sync.
 - `FileDelete` and `FileForget` are refused: a local delete would come back with the next download.
 - Asynchronous, streaming, quota, UGC and Workshop methods are still stubs.
 - Without the daemon every call fails (false, 0 or an empty name).
@@ -82,7 +82,7 @@ The file methods work on the app's Cloud folder that the daemon names (`<Steam>/
 
 `ISteamUserStats` versions 003 to 013 read the user's stats, achievements and achievement names from Steam through the daemon (`ClientGetUserStats` with the game's schema). `RequestCurrentStats` posts `UserStatsReceived_t`; version 013, which has no `RequestCurrentStats`, fetches when the game gets the interface. `RequestUserStats` reads another user's stats as an API call. `GetStat` checks the stat type like Steam does.
 
-Writes (`SetStat`, `SetAchievement`, `ClearAchievement`, `StoreStats`) only work when the user turned them on with `aurelia config steamworks-client --stats-writes on`; otherwise they return false and nothing is sent. `StoreStats` sends the changed stats and achievement masks with `ClientStoreUserStats2`, then posts `UserStatsStored_t` and one `UserAchievementStored_t` per new unlock. Values Steam rejects are reverted. `ResetAllStats` always returns false so a game can't wipe the account. `IndicateAchievementProgress` posts `UserAchievementStored_t` with the progress for a locked achievement; nothing is sent to Steam.
+Writes (`SetStat`, `SetAchievement`, `ClearAchievement`, `StoreStats`) only work when the user turned them on with `aurelia config aureliaworks --stats-writes on`; otherwise they return false and nothing is sent. `StoreStats` sends the changed stats and achievement masks with `ClientStoreUserStats2`, then posts `UserStatsStored_t` and one `UserAchievementStored_t` per new unlock. Values Steam rejects are reverted. `ResetAllStats` always returns false so a game can't wipe the account. `IndicateAchievementProgress` posts `UserAchievementStored_t` with the progress for a locked achievement; nothing is sent to Steam.
 
 Global data, all as API calls answered by Steam through the daemon:
 
@@ -127,7 +127,7 @@ Games that cannot finish a purchase this way:
 
 Struct sizes follow the interface version, because `SteamUGCQueryCompleted_t`, `SteamUGCDetails_t` and `ItemInstalled_t` grew over SDK releases. Versions without a verified layout (001 to 003, 011, 019) stay stubs.
 
-Publishing is off by default and turned on with `aurelia config steamworks-client --workshop-publish on`. Then `CreateItem` creates an item with `PublishedFile.Publish` (`CreateItemResult_t`), and `StartItemUpdate` with `SetItemTitle`, `SetItemDescription`, `SetItemVisibility` and `SetItemTags` is sent by `SubmitItemUpdate` as `PublishedFile.Update` (`SubmitItemUpdateResult_t`). Content folders, preview images and videos, metadata, key-value tags and non-English text are not supported: those setters return false and the following `SubmitItemUpdate` fails without contacting Steam. With publishing off, both calls fail with `k_EResultFail`.
+Publishing is off by default and turned on with `aurelia config aureliaworks --workshop-publish on`. Then `CreateItem` creates an item with `PublishedFile.Publish` (`CreateItemResult_t`), and `StartItemUpdate` with `SetItemTitle`, `SetItemDescription`, `SetItemVisibility` and `SetItemTags` is sent by `SubmitItemUpdate` as `PublishedFile.Update` (`SubmitItemUpdateResult_t`). Content folders, preview images and videos, metadata, key-value tags and non-English text are not supported: those setters return false and the following `SubmitItemUpdate` fails without contacting Steam. With publishing off, both calls fail with `k_EResultFail`.
 
 ## Invites and joining
 
@@ -137,7 +137,7 @@ Publishing is off by default and turned on with `aurelia config steamworks-clien
 
 ## Tests
 
-`cargo test` (networking included; `--no-default-features` skips the GNS tests) runs the unit tests, `tests/friends.rs` (roster, rich presence and overlay fallback against a scripted fake daemon), `tests/auth_tickets.rs` (session and web API tickets, verdicts, failures and cancels against a scripted fake daemon), `tests/licensing.rs` (every licensing call against a scripted fake daemon: owned, not owned and after the daemon hangs up), and `tests/load_so.rs`, which builds the cdylib with the `test-hooks` feature, loads it with `dlopen` the way `lsteamclient` does, creates a pipe and user through the `SteamClient020` vtable and receives a queued callback and a call result. The `test-hooks` feature adds `AureliaSteamworks_Test*` exports to queue callbacks; never ship a build with it.
+`cargo test` (networking included; `--no-default-features` skips the GNS tests) runs the unit tests, `tests/friends.rs` (roster, rich presence and overlay fallback against a scripted fake daemon), `tests/auth_tickets.rs` (session and web API tickets, verdicts, failures and cancels against a scripted fake daemon), `tests/licensing.rs` (every licensing call against a scripted fake daemon: owned, not owned and after the daemon hangs up), and `tests/load_so.rs`, which builds the cdylib with the `test-hooks` feature, loads it with `dlopen` the way `lsteamclient` does, creates a pipe and user through the `SteamClient020` vtable and receives a queued callback and a call result. The `test-hooks` feature adds `Aureliaworks_Test*` exports to queue callbacks; never ship a build with it.
 
 ## 32-bit build (`sdk32`)
 
