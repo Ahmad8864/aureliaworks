@@ -3,6 +3,7 @@
 mod apps;
 mod client;
 pub mod exports;
+mod friends;
 mod guard;
 mod iface;
 pub mod ipc;
