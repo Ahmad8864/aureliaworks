@@ -44,6 +44,17 @@ __attribute__((visibility("hidden"))) bool
 aurelia_gns_set_steam_certificate(const void *data, int32_t len, char *err, int32_t err_len) {
 	auto *sockets = static_cast<CSteamNetworkingSockets *>(SteamNetworkingSockets_LibV12());
 	CMsgSteamDatagramCertificateSigned signed_cert;
+	// Wipes the key copy on exit.
+	struct KeyWipe {
+		CMsgSteamDatagramCertificateSigned &msg;
+		~KeyWipe() {
+			if (msg.has_private_key_data()) {
+				std::string *key = msg.mutable_private_key_data();
+				if (!key->empty())
+					SecureZeroMemory(&(*key)[0], key->size());
+			}
+		}
+	} key_wipe{signed_cert};
 	CMsgSteamDatagramCertificate cert;
 	if (!sockets || len <= 0 || !signed_cert.ParseFromArray(data, len) ||
 	    !signed_cert.has_private_key_data() || !cert.ParseFromString(signed_cert.cert())) {
@@ -78,6 +89,12 @@ aurelia_gns_set_steam_certificate(const void *data, int32_t len, char *err, int3
 		return false;
 	}
 
+	{
+		// Clear keeps the buffer: wipe.
+		std::string *raw = signed_cert.mutable_private_key_data();
+		if (!raw->empty())
+			SecureZeroMemory(&(*raw)[0], raw->size());
+	}
 	signed_cert.clear_private_key_data();
 	std::string body = signed_cert.SerializeAsString();
 	std::string b64(CCrypto::Base64EncodeMaxOutput(body.size(), "\n") + 1, '\0');

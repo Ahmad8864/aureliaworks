@@ -32,17 +32,17 @@ impl CertReply {
 impl Drop for CertReply {
     fn drop(&mut self) {
         // Wipe the key bytes.
-        for b in self.signed.iter_mut() {
-            // SAFETY: valid exclusive pointer.
-            unsafe { std::ptr::write_volatile(b, 0) };
-        }
+        ipc::wipe(&mut self.signed);
     }
 }
 
 /// Asks the daemon for a certificate.
 pub fn fetch() -> Result<CertReply, Error> {
-    let reply = ipc::request(0, 0, cmd::NETWORKING_CERT, &[])?;
-    CertReply::parse(&reply).ok_or(Error::Malformed)
+    let mut reply = ipc::request(0, 0, cmd::NETWORKING_CERT, &[])?;
+    let parsed = CertReply::parse(&reply);
+    // Raw reply holds the key.
+    ipc::wipe(&mut reply);
+    parsed.ok_or(Error::Malformed)
 }
 
 /// Wait before checking again.

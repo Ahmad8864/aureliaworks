@@ -350,3 +350,11 @@ fn signaling_wire_format() {
     );
     assert_eq!((cmd::P2P_SIGNAL, cmd::NETWORK_CONFIG), (115, 116));
 }
+
+#[test]
+fn wipe_zeroes_every_byte() {
+    let mut buf = vec![0xAAu8; 64];
+    wipe(&mut buf);
+    assert!(buf.iter().all(|&b| b == 0));
+    wipe(&mut []);
+}
