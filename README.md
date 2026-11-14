@@ -88,6 +88,17 @@ Games that cannot finish a purchase this way:
 - games started while the daemon is offline (cached ownership only; no purchase prompts reach them);
 - purchases made outside `ISteamMicroTxn`, for example store pages the game opens itself (they open in the browser).
 
+## Workshop
+
+`ISteamUGC` versions 004 to 010, 012 to 018, 020 and 021 answer through the daemon:
+
+- Queries: `CreateQueryAllUGCRequest` (page or cursor), `CreateQueryUGCDetailsRequest`, and `CreateQueryUserUGCRequest` for the player's own subscribed list. `SetSearchText` and `AddRequiredTag` shape the query; output-only setters are accepted. `SendQueryUGCRequest` completes with `SteamUGCQueryCompleted_t`, and `GetQueryUGCResult` fills `SteamUGCDetails_t` from `PublishedFile.QueryFiles` / `GetDetails`. Other user lists return `k_UGCQueryHandleInvalid`.
+- `SubscribeItem` / `UnsubscribeItem` change the real subscription. `GetNumSubscribedItems` and `GetSubscribedItems` read it.
+- `GetItemState`, `GetItemInstallInfo` and `GetItemDownloadInfo` read Aurelia's `appworkshop_<appid>.acf` and the content folder; `NeedsUpdate` compares the installed manifest with Steam's.
+- `DownloadItem` has the daemon download the item with Aurelia's Workshop installer; the daemon pushes the result and the game gets `DownloadItemResult_t` and, on success, `ItemInstalled_t`.
+
+Struct sizes follow the interface version, because `SteamUGCQueryCompleted_t`, `SteamUGCDetails_t` and `ItemInstalled_t` grew over SDK releases. Versions without a verified layout (001 to 003, 011, 019) stay stubs. Publishing is not implemented yet.
+
 ## Tests
 
 `cargo test` (add `--features networking` for the GNS tests) runs the unit tests, `tests/friends.rs` (roster, rich presence and overlay fallback against a scripted fake daemon), `tests/auth_tickets.rs` (session and web API tickets, verdicts, failures and cancels against a scripted fake daemon), `tests/licensing.rs` (every licensing call against a scripted fake daemon: owned, not owned and after the daemon hangs up), and `tests/load_so.rs`, which builds the cdylib with the `test-hooks` feature, loads it with `dlopen` the way `lsteamclient` does, creates a pipe and user through the `SteamClient020` vtable and receives a queued callback and a call result. The `test-hooks` feature adds `AureliaSteamworks_Test*` exports to queue callbacks; never ship a build with it.

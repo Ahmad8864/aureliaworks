@@ -20,6 +20,8 @@ mod remote_storage;
 pub mod state;
 mod stats;
 mod stubs;
+mod ugc;
 mod user;
 mod user_stats;
 mod utils;
+mod workshop;
