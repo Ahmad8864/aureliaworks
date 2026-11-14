@@ -88,6 +88,8 @@ pub mod cmd {
     /// Invites range is 95-99.
     pub const GAME_INVITE: u8 = 95;
     pub const LOBBY_INVITE: u8 = 96;
+    /// SDR range is 110-114.
+    pub const NETWORKING_CERT: u8 = 110;
 }
 
 /// Cloud info flag bits.

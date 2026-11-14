@@ -6,6 +6,8 @@ fn main() {
     println!("cargo::rustc-check-cfg=cfg(gns)");
     println!("cargo::rerun-if-changed=build.rs");
     println!("cargo::rerun-if-changed=src/gns_shim.cpp");
+    println!("cargo::rerun-if-changed=src/gns_internal.cpp");
+    println!("cargo::rerun-if-changed=src/gns_inject.cmake");
     let arch = std::env::var("CARGO_CFG_TARGET_ARCH").unwrap_or_default();
     let os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
     let wanted = std::env::var_os("CARGO_FEATURE_NETWORKING").is_some();
@@ -31,6 +33,7 @@ fn main() {
     // Fresh dir: no host-protobuf leftovers.
     let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap()).join("gns-bundled");
     let config_dir = protobuf_config(&out, &protobuf_root, &protoc);
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let dst = cmake::Config::new(gns)
         .out_dir(&out)
         // Only the bundled OpenSSL's pkg-config.
@@ -61,6 +64,9 @@ fn main() {
         .define("CMAKE_C_VISIBILITY_PRESET", "hidden")
         .define("CMAKE_CXX_VISIBILITY_PRESET", "hidden")
         .define("CMAKE_VISIBILITY_INLINES_HIDDEN", "ON")
+        // Our internal hooks join GNS.
+        .define("CMAKE_PROJECT_INCLUDE", src.join("gns_inject.cmake"))
+        .define("AURELIA_GNS_INTERNAL", src.join("gns_internal.cpp"))
         .build_target("GameNetworkingSockets_s")
         .build();
 
