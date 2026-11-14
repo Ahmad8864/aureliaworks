@@ -117,6 +117,17 @@ pub fn logged_on(pipe: HSteamPipe, user: HSteamUser) -> bool {
     on
 }
 
+/// Outcome for an unusable ticket.
+const EMPTY_TICKET: &str = "refused (empty or invalid ticket)";
+
+/// Outcome text for a failed request.
+fn ownership_failure(e: &Error) -> String {
+    match e {
+        Error::Failed(why) => format!("refused: {why}"),
+        other => format!("failed: {other}"),
+    }
+}
+
 /// Steam-signed ownership ticket for `app`.
 pub fn ownership_ticket(pipe: HSteamPipe, user: HSteamUser, app: u32) -> Option<Vec<u8>> {
     let d = daemon()?;
@@ -124,6 +135,7 @@ pub fn ownership_ticket(pipe: HSteamPipe, user: HSteamUser, app: u32) -> Option<
         Ok(ticket) => ticket,
         Err(e) => {
             note(&format!("ownership ticket {app}"), &e);
+            log::ticket(log::ticket_kind::OWNERSHIP, &ownership_failure(&e));
             return None;
         }
     };
@@ -131,8 +143,10 @@ pub fn ownership_ticket(pipe: HSteamPipe, user: HSteamUser, app: u32) -> Option<
         log::line(&format!(
             "ownership ticket {app}: wrong app, account or size"
         ));
+        log::ticket(log::ticket_kind::OWNERSHIP, EMPTY_TICKET);
         return None;
     }
+    log::ticket(log::ticket_kind::OWNERSHIP, log::marker::TICKET_OK);
     Some(ticket)
 }
 
@@ -180,14 +194,25 @@ pub fn owns(pipe: HSteamPipe, user: HSteamUser, app: u32) -> bool {
         return owned;
     }
     let owned = match d.request_for(app, pipe, user, cmd::OWNERSHIP_TICKET, &[]) {
-        Ok(ticket) => ticket_layout(&ticket, app, d.steam_id()).is_some(),
+        Ok(ticket) => {
+            let valid = ticket_layout(&ticket, app, d.steam_id()).is_some();
+            let outcome = if valid {
+                log::marker::TICKET_OK
+            } else {
+                EMPTY_TICKET
+            };
+            log::ticket(log::ticket_kind::OWNERSHIP, outcome);
+            valid
+        }
         // Steam answered: not licensed.
         Err(Error::Failed(why)) => {
             log::line(&format!("app {app} not owned: {why}"));
+            log::ticket(log::ticket_kind::OWNERSHIP, &format!("refused: {why}"));
             false
         }
         Err(e) => {
             note(&format!("ownership of {app}"), &e);
+            log::ticket(log::ticket_kind::OWNERSHIP, &ownership_failure(&e));
             return false;
         }
     };

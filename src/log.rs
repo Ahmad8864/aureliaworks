@@ -18,6 +18,42 @@ pub mod marker {
     pub const REPORTED_MISSING: &str = "game reports missing interface: ";
     /// Then `<version>: <text>`.
     pub const NETWORKING: &str = "game created ";
+    /// Then `<kind>: <outcome>`.
+    pub const TICKET: &str = "ticket ";
+    /// Outcome start for success.
+    pub const TICKET_OK: &str = "ok";
+}
+
+/// Ticket kinds in log lines.
+pub mod ticket_kind {
+    pub const OWNERSHIP: &str = "ownership";
+    pub const AUTH_SESSION: &str = "auth session";
+    pub const WEB_API: &str = "web api";
+    pub const ENCRYPTED: &str = "encrypted app";
+    pub const CERT: &str = "networking cert";
+}
+
+/// Ticket outcome message.
+pub fn ticket_line(kind: &str, outcome: &str) -> String {
+    format!("{}{kind}: {outcome}", marker::TICKET)
+}
+
+/// `EResult` outcome text.
+pub fn eresult_outcome(result: i32) -> String {
+    if result == 1 {
+        marker::TICKET_OK.to_string()
+    } else {
+        format!("refused (EResult {result})")
+    }
+}
+
+/// Logs ticket outcomes once per class.
+pub fn ticket(kind: &str, outcome: &str) {
+    let class = outcome.split([' ', ':']).next().unwrap_or_default();
+    once(
+        &format!("ticket:{kind}:{class}"),
+        &ticket_line(kind, outcome),
+    );
 }
 
 /// Missing interface message.
@@ -76,6 +112,9 @@ mod tests {
             missing("SteamFoo001"),
             reported_missing("SteamBar002", 3),
             crate::iface::networking_warning("SteamNetworkingSockets012").unwrap(),
+            ticket_line(ticket_kind::OWNERSHIP, marker::TICKET_OK),
+            ticket_line(ticket_kind::ENCRYPTED, &eresult_outcome(15)),
+            ticket_line(ticket_kind::CERT, "refused: InsufficientPrivilege"),
             "unimplemented: SteamUtils010::RunFrame (slot 14) returned 0".to_string(),
         ];
         lines
@@ -90,6 +129,16 @@ mod tests {
             FIXTURE,
             fixture_lines(),
             "update tests/fixtures/stand-in-markers.log and Aurelia's parser"
+        );
+    }
+
+    #[test]
+    fn ticket_outcomes_read_well() {
+        assert_eq!(eresult_outcome(1), "ok");
+        assert_eq!(eresult_outcome(15), "refused (EResult 15)");
+        assert_eq!(
+            ticket_line(ticket_kind::WEB_API, "ok"),
+            "ticket web api: ok"
         );
     }
 

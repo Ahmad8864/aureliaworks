@@ -42,6 +42,10 @@ extern "C" fn request_encrypted_app_ticket(
         };
         let build = |reply: &ipc::Reply| {
             let (result, ticket) = licensing::encrypted_reply(reply);
+            crate::log::ticket(
+                crate::log::ticket_kind::ENCRYPTED,
+                &crate::log::eresult_outcome(result),
+            );
             if let Some(ticket) = ticket {
                 licensing::store_encrypted(ticket);
             }
