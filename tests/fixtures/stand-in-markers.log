@@ -1,7 +1,7 @@
-[aurelia-steamworks] missing interface: SteamFoo001
-[aurelia-steamworks] game reports missing interface: SteamBar002 (pipe 3)
-[aurelia-steamworks] game created SteamNetworkingSockets012: no Steam Datagram Relay, P2P only over direct or ICE paths, so its multiplayer may not connect
-[aurelia-steamworks] ticket ownership: ok
-[aurelia-steamworks] ticket encrypted app: refused (EResult 15)
-[aurelia-steamworks] ticket networking cert: refused: InsufficientPrivilege
-[aurelia-steamworks] unimplemented: SteamUtils010::RunFrame (slot 14) returned 0
+[aureliaworks] missing interface: SteamFoo001
+[aureliaworks] game reports missing interface: SteamBar002 (pipe 3)
+[aureliaworks] game created SteamNetworkingSockets012: no Steam Datagram Relay, P2P only over direct or ICE paths, so its multiplayer may not connect
+[aureliaworks] ticket ownership: ok
+[aureliaworks] ticket encrypted app: refused (EResult 15)
+[aureliaworks] ticket networking cert: refused: InsufficientPrivilege
+[aureliaworks] unimplemented: SteamUtils010::RunFrame (slot 14) returned 0

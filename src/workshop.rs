@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use aurelia_steamworks_abi::{HSteamPipe, HSteamUser, SteamApiCall};
+use aureliaworks_abi::{HSteamPipe, HSteamUser, SteamApiCall};
 
 use crate::ipc::{self, Daemon, Error, UgcItem, UgcPage, UgcState, cmd, ugc_flag, ugc_update};
 use crate::licensing::eresult;

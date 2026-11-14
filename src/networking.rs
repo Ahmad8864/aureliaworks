@@ -4,7 +4,7 @@
 
 use std::ffi::c_void;
 
-use aurelia_steamworks_abi::HSteamPipe;
+use aureliaworks_abi::HSteamPipe;
 
 /// Versions served by embedded GNS.
 pub const SOCKETS: &str = "SteamNetworkingSockets012";

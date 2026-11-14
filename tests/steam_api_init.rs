@@ -56,7 +56,7 @@ fn steam_api_init_sequence_gets_every_interface() {
     });
     // SAFETY: single test, set before loading.
     unsafe {
-        std::env::set_var("AURELIA_STEAMWORKS_LOG", &log);
+        std::env::set_var("AURELIAWORKS_LOG", &log);
         std::env::set_var(ipc::SOCKET_ENV, &socket);
         std::env::set_var("SteamAppId", "480");
     }

@@ -4,7 +4,7 @@ mod common;
 
 use std::ffi::CString;
 
-use aurelia_steamworks_abi::SteamApiCallCompleted;
+use aureliaworks_abi::SteamApiCallCompleted;
 use common::*;
 
 /// Valid SteamID for GNS identities.
@@ -23,13 +23,13 @@ fn answer(_app: u32, command: u8, _body: &[u8]) -> (u8, Vec<u8>) {
 
 #[test]
 fn loaded_so_serves_pipes_users_and_callbacks() {
-    let log = std::env::temp_dir().join(format!("aurelia-steamworks-{}.log", std::process::id()));
+    let log = std::env::temp_dir().join(format!("aureliaworks-{}.log", std::process::id()));
     let _ = std::fs::remove_file(&log);
     let socket = std::env::temp_dir().join(format!("aurelia-sw-load-{}.sock", std::process::id()));
     fake_daemon_answering(&socket, ipc::welcome::OK, SID, answer);
     // SAFETY: single test, set before loading.
     unsafe {
-        std::env::set_var("AURELIA_STEAMWORKS_LOG", &log);
+        std::env::set_var("AURELIAWORKS_LOG", &log);
         std::env::set_var(ipc::SOCKET_ENV, &socket);
         std::env::set_var("SteamAppId", "480");
     }

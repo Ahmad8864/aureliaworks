@@ -2,7 +2,7 @@
 
 use std::ffi::{c_char, c_void};
 
-use aurelia_steamworks_abi::Slot;
+use aureliaworks_abi::Slot;
 
 use crate::cloud;
 use crate::guard::guard;
@@ -250,7 +250,7 @@ mod tests {
     fn every_version_wires_file_methods() {
         for n in 1..=16 {
             let version = format!("STEAMREMOTESTORAGE_INTERFACE_VERSION{n:03}");
-            let names = aurelia_steamworks_abi::slots(&version).unwrap();
+            let names = aureliaworks_abi::slots(&version).unwrap();
             for needed in [
                 "FileWrite",
                 "FileRead",

@@ -4,7 +4,7 @@
 
 use std::ffi::c_char;
 
-use aurelia_steamworks_abi::Slot;
+use aureliaworks_abi::Slot;
 
 use crate::iface::Iface;
 
@@ -129,7 +129,7 @@ pub fn method(name: &str) -> Option<Slot> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use aurelia_steamworks_abi::slots;
+    use aureliaworks_abi::slots;
 
     #[test]
     fn every_slot_implemented() {

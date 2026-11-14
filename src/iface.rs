@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 use std::ffi::{CStr, c_char, c_void};
 use std::sync::{LazyLock, Mutex};
 
-use aurelia_steamworks_abi::{
+use aureliaworks_abi::{
     HSteamPipe, HSteamUser, KNOWN_INTERFACES, Slot, VTABLES, return_kind, slots,
     tableless_return_kind,
 };
@@ -214,7 +214,7 @@ pub(crate) fn vtable_of(obj: *mut c_void) -> &'static [Slot] {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use aurelia_steamworks_abi::{Ret, TABLELESS_STRING_SLOTS};
+    use aureliaworks_abi::{Ret, TABLELESS_STRING_SLOTS};
 
     type StubFn = extern "C" fn(*const Iface) -> u64;
 

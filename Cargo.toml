@@ -1,5 +1,5 @@
 [package]
-name = "aurelia-steamworks"
+name = "aureliaworks"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.88.0"
@@ -8,7 +8,7 @@ description = "Stand-in steamclient.so that answers Steamworks calls through the
 publish = false
 
 [dependencies]
-aurelia-steamworks-abi = { path = "abi" }
+aureliaworks-abi = { path = "abi" }
 # O_NOFOLLOW per target.
 libc = "0.2"
 

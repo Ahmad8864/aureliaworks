@@ -2,7 +2,7 @@
 
 use std::ffi::{c_char, c_int, c_void};
 
-use aurelia_steamworks_abi::{
+use aureliaworks_abi::{
     CallbackMsg, HSteamPipe, IFACE_FAILED, IFACE_OK, SteamApiCall, is_known_interface,
 };
 

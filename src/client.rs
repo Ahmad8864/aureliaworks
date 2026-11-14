@@ -2,7 +2,7 @@
 
 use std::ffi::{c_char, c_void};
 
-use aurelia_steamworks_abi::{HSteamPipe, HSteamUser, Slot};
+use aureliaworks_abi::{HSteamPipe, HSteamUser, Slot};
 
 use crate::guard::guard;
 use crate::iface::{self, Iface};
@@ -45,7 +45,7 @@ extern "C" fn release_user(_this: *mut Iface, pipe: HSteamPipe, user: HSteamUser
 /// SDK fetches these with user 0.
 pub fn is_pipe_level(version: &str) -> bool {
     matches!(
-        aurelia_steamworks_abi::family(version),
+        aureliaworks_abi::family(version),
         "SteamUtils" | "SteamNetworkingUtils"
     )
 }
@@ -137,7 +137,7 @@ pub fn method(name: &str) -> Option<Slot> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use aurelia_steamworks_abi::{client_versions, slots};
+    use aureliaworks_abi::{client_versions, slots};
 
     #[test]
     fn pipe_and_interface_slots_exist_in_every_version() {

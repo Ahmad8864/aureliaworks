@@ -1,6 +1,6 @@
 //! Purchases approved outside the overlay.
 
-use aurelia_steamworks_abi::HSteamPipe;
+use aureliaworks_abi::HSteamPipe;
 
 use crate::ipc::Push;
 use crate::log;

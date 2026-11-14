@@ -43,7 +43,7 @@ fn gns_states_map_to_legacy_flags() {
 #[test]
 fn legacy_tables_list_p2p_first() {
     for version in ["SteamNetworking005", "SteamNetworking006"] {
-        let names = aurelia_steamworks_abi::slots(version).unwrap();
+        let names = aureliaworks_abi::slots(version).unwrap();
         assert_eq!(names.len(), 22, "{version}");
         assert_eq!(names[0], "SendP2PPacket");
         assert_eq!(names[7], "AllowP2PPacketRelay");
@@ -85,7 +85,7 @@ mod gns {
     type State = extern "C" fn(*mut c_void, u64, *mut P2PSessionState) -> bool;
 
     fn slot<T: Copy>(obj: *mut c_void, name: &str) -> T {
-        let index = aurelia_steamworks_abi::slots("SteamNetworking006")
+        let index = aureliaworks_abi::slots("SteamNetworking006")
             .unwrap()
             .iter()
             .position(|m| *m == name)

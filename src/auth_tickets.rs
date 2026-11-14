@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::ffi::{c_char, c_int, c_void};
 use std::sync::{LazyLock, Mutex, MutexGuard};
 
-use aurelia_steamworks_abi::{HSteamPipe, HSteamUser, Slot};
+use aureliaworks_abi::{HSteamPipe, HSteamUser, Slot};
 
 use crate::guard::guard;
 use crate::iface::{self, Iface, pipe_user};

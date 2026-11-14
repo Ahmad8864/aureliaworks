@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 use std::time::UNIX_EPOCH;
 
-use aurelia_steamworks_abi::{HSteamPipe, HSteamUser};
+use aureliaworks_abi::{HSteamPipe, HSteamUser};
 
 use crate::ipc::{self, Daemon, Fields, cloud_flag, cmd};
 use crate::log;

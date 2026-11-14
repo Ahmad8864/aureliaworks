@@ -3,10 +3,10 @@
 version = 4
 
 [[package]]
-name = "aurelia-steamworks"
+name = "aureliaworks"
 version = "0.1.0"
 dependencies = [
- "aurelia-steamworks-abi",
+ "aureliaworks-abi",
  "cc",
  "cmake",
  "libc",
@@ -15,7 +15,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "aurelia-steamworks-abi"
+name = "aureliaworks-abi"
 version = "0.1.0"
 
 [[package]]
