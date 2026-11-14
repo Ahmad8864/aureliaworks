@@ -21,6 +21,8 @@ mod microtxn;
 pub mod networking;
 #[cfg_attr(not(gns), allow(dead_code))]
 mod networking_cert;
+#[cfg_attr(not(gns), allow(dead_code))]
+mod p2p;
 mod pushes;
 mod remote_storage;
 pub mod state;
