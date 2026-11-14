@@ -5,10 +5,11 @@
 
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
 
 use aurelia_steamworks_abi::{HSteamPipe, HSteamUser, SteamApiCall};
 
-use crate::ipc::{self, Daemon, Error, UgcItem, UgcPage, UgcState, cmd, ugc_flag};
+use crate::ipc::{self, Daemon, Error, UgcItem, UgcPage, UgcState, cmd, ugc_flag, ugc_update};
 use crate::licensing::eresult;
 use crate::log;
 use crate::state::state;
@@ -17,6 +18,19 @@ use crate::state::state;
 pub const INVALID_QUERY: u64 = u64::MAX;
 /// `k_EUserUGCList_Subscribed`.
 pub const LIST_SUBSCRIBED: u32 = 6;
+/// `k_EUserUGCList_Published`.
+pub const LIST_PUBLISHED: u32 = 0;
+/// `k_UGCUpdateHandleInvalid`.
+pub const INVALID_UPDATE: u64 = u64::MAX;
+/// Item state answer lifetime.
+const STATE_TTL: Duration = Duration::from_secs(2);
+
+/// `EItemUpdateStatus` values.
+pub mod update_status {
+    pub const INVALID: u32 = 0;
+    pub const PREPARING_CONFIG: u32 = 1;
+    pub const COMMITTING: u32 = 5;
+}
 
 /// Callback IDs.
 pub mod callback {
@@ -25,6 +39,8 @@ pub mod callback {
     pub const DOWNLOAD_RESULT: i32 = 3406;
     pub const SUBSCRIBED: i32 = 1313;
     pub const UNSUBSCRIBED: i32 = 1315;
+    pub const CREATE_ITEM: i32 = 3403;
+    pub const SUBMIT_UPDATE: i32 = 3404;
 }
 
 /// `EItemState` bits.
@@ -194,6 +210,9 @@ pub struct Spec {
     pub search: String,
     pub tags: Vec<String>,
     pub ids: Vec<u64>,
+    pub excluded: Vec<String>,
+    pub account: u32,
+    pub list: u32,
 }
 
 impl Spec {
@@ -212,6 +231,12 @@ impl Spec {
         for id in &self.ids {
             out.extend_from_slice(&id.to_le_bytes());
         }
+        out.extend_from_slice(&len(self.excluded.len()));
+        for tag in &self.excluded {
+            ipc::put_blob(&mut out, tag.as_bytes());
+        }
+        out.extend_from_slice(&self.account.to_le_bytes());
+        out.extend_from_slice(&self.list.to_le_bytes());
         out
     }
 }
@@ -312,6 +337,8 @@ struct Cache {
     subscribed: Option<Vec<u64>>,
     /// Item to pipe and layout.
     downloads: HashMap<u64, (HSteamPipe, Layout)>,
+    /// Recent item states.
+    states: HashMap<u64, (Instant, Option<UgcState>)>,
 }
 
 static CACHE: LazyLock<Mutex<Cache>> = LazyLock::new(Mutex::default);
@@ -359,7 +386,9 @@ pub fn set_subscribed(pipe: HSteamPipe, user: HSteamUser, id: u64, on: bool) -> 
     let build = move |reply: &ipc::Reply| {
         let result = if reply.is_ok() {
             if let Some(d) = ipc::current() {
-                cache(&d).subscribed = None;
+                let mut c = cache(&d);
+                c.subscribed = None;
+                c.states.remove(&id);
             }
             eresult::OK
         } else {
@@ -370,11 +399,24 @@ pub fn set_subscribed(pipe: HSteamPipe, user: HSteamUser, id: u64, on: bool) -> 
     ipc::api_call(pipe, user, command, &id.to_le_bytes(), callback, build)
 }
 
-/// Install facts of one item.
+/// Install facts of one item, cached.
 pub fn state_of(pipe: HSteamPipe, user: HSteamUser, id: u64) -> Option<UgcState> {
     let d = ipc::current()?;
+    if let Some((at, state)) = cache(&d).states.get(&id)
+        && at.elapsed() < STATE_TTL
+    {
+        return state.clone();
+    }
     let reply = d.request(pipe, user, cmd::UGC_ITEM_STATE, &id.to_le_bytes());
-    reply.as_ref().ok().and_then(|b| UgcState::parse(b))
+    let state = reply.as_ref().ok().and_then(|b| UgcState::parse(b));
+    // Downloads change fast; don't cache.
+    let busy = state
+        .as_ref()
+        .is_some_and(|s| s.flags & ugc_flag::DOWNLOADING != 0);
+    if !busy {
+        cache(&d).states.insert(id, (Instant::now(), state.clone()));
+    }
+    state
 }
 
 /// `EItemState` bits for one item.
@@ -411,7 +453,11 @@ pub fn download(pipe: HSteamPipe, user: HSteamUser, id: u64, layout: Layout) -> 
     if id == 0 {
         return false;
     }
-    cache(&d).downloads.insert(id, (pipe, layout));
+    {
+        let mut c = cache(&d);
+        c.downloads.insert(id, (pipe, layout));
+        c.states.remove(&id);
+    }
     let app_id = d.app_id();
     let mut body = id.to_le_bytes().to_vec();
     body.push(1);
@@ -426,11 +472,11 @@ pub fn download(pipe: HSteamPipe, user: HSteamUser, id: u64, layout: Layout) -> 
 
 /// Pushed or failed download end.
 pub fn downloaded(app_id: u32, id: u64, result: i32) {
-    let target = CACHE
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .downloads
-        .remove(&id);
+    let target = {
+        let mut c = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+        c.states.remove(&id);
+        c.downloads.remove(&id)
+    };
     let Some((pipe, layout)) = target else {
         return;
     };
@@ -441,6 +487,200 @@ pub fn downloaded(app_id: u32, id: u64, result: i32) {
         let bytes = item_installed_bytes(app_id, id, layout.item_installed);
         st.post_callback(pipe, callback::ITEM_INSTALLED, &bytes);
     }
+}
+
+/// `CreateItemResult_t` bytes.
+pub fn create_item_bytes(result: i32, id: u64, needs_legal: bool) -> [u8; 16] {
+    let mut b = [0u8; 16];
+    put(&mut b, 0, &result.to_le_bytes());
+    put(&mut b, 4, &id.to_le_bytes());
+    b[12] = u8::from(needs_legal);
+    b
+}
+
+/// `SubmitItemUpdateResult_t` bytes.
+pub fn submit_bytes(result: i32, needs_legal: bool, id: u64) -> [u8; 16] {
+    let mut b = [0u8; 16];
+    put(&mut b, 0, &result.to_le_bytes());
+    b[4] = u8::from(needs_legal);
+    put(&mut b, 8, &id.to_le_bytes());
+    b
+}
+
+/// Creates an item through the daemon.
+pub fn create_item(pipe: HSteamPipe, user: HSteamUser, file_type: u32) -> SteamApiCall {
+    let build = |reply: &ipc::Reply| {
+        let id = reply
+            .as_ref()
+            .ok()
+            .and_then(|b| Some(u64::from_le_bytes(b.get(..8)?.try_into().ok()?)));
+        match id {
+            Some(id) => create_item_bytes(eresult::OK, id, false).to_vec(),
+            None => {
+                if let Err(e) = reply {
+                    log::line(&format!("CreateItem failed: {e}"));
+                }
+                create_item_bytes(reply_result(reply), 0, false).to_vec()
+            }
+        }
+    };
+    ipc::api_call(
+        pipe,
+        user,
+        cmd::UGC_CREATE,
+        &file_type.to_le_bytes(),
+        callback::CREATE_ITEM,
+        build,
+    )
+}
+
+/// Changes a game collects.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ItemUpdate {
+    pub id: u64,
+    pub title: Option<String>,
+    pub description: Option<String>,
+    pub visibility: Option<u32>,
+    pub tags: Option<Vec<String>>,
+    /// First change we cannot make.
+    pub refused: Option<String>,
+    pub status: u32,
+}
+
+impl ItemUpdate {
+    /// `UGC_UPDATE` request body.
+    pub fn payload(&self) -> Vec<u8> {
+        let mut fields = 0;
+        let mut set = |on: bool, bit: u8| {
+            if on {
+                fields |= bit;
+            }
+        };
+        set(self.title.is_some(), ugc_update::TITLE);
+        set(self.description.is_some(), ugc_update::DESCRIPTION);
+        set(self.visibility.is_some(), ugc_update::VISIBILITY);
+        set(self.tags.is_some(), ugc_update::TAGS);
+        let mut out = self.id.to_le_bytes().to_vec();
+        out.push(fields);
+        ipc::put_blob(&mut out, self.title.as_deref().unwrap_or("").as_bytes());
+        ipc::put_blob(
+            &mut out,
+            self.description.as_deref().unwrap_or("").as_bytes(),
+        );
+        out.extend_from_slice(&self.visibility.unwrap_or(0).to_le_bytes());
+        let tags = self.tags.as_deref().unwrap_or(&[]);
+        let n = u32::try_from(tags.len()).unwrap_or(u32::MAX);
+        out.extend_from_slice(&n.to_le_bytes());
+        for tag in tags.iter().take(n as usize) {
+            ipc::put_blob(&mut out, tag.as_bytes());
+        }
+        out
+    }
+}
+
+#[derive(Default)]
+struct Updates {
+    next: u64,
+    open: HashMap<u64, ItemUpdate>,
+}
+
+static UPDATES: LazyLock<Mutex<Updates>> = LazyLock::new(Mutex::default);
+
+fn updates() -> MutexGuard<'static, Updates> {
+    UPDATES.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// New update handle; invalid offline.
+pub fn start_update(id: u64) -> u64 {
+    if ipc::current().is_none() || id == 0 {
+        return INVALID_UPDATE;
+    }
+    let mut u = updates();
+    u.next = u.next.wrapping_add(1).max(1);
+    if u.next == INVALID_UPDATE {
+        u.next = 1;
+    }
+    let handle = u.next;
+    u.open.insert(
+        handle,
+        ItemUpdate {
+            id,
+            status: update_status::PREPARING_CONFIG,
+            ..ItemUpdate::default()
+        },
+    );
+    handle
+}
+
+/// Edits an open update.
+pub fn edit_update(handle: u64, f: impl FnOnce(&mut ItemUpdate)) -> bool {
+    match updates().open.get_mut(&handle) {
+        Some(update) => {
+            f(update);
+            true
+        }
+        None => false,
+    }
+}
+
+/// Marks a change we cannot make.
+pub fn refuse(handle: u64, what: &str) -> bool {
+    log::once(
+        &format!("ugc:refuse:{what}"),
+        &format!("Workshop {what} is not supported; SubmitItemUpdate will fail"),
+    );
+    edit_update(handle, |u| {
+        u.refused.get_or_insert_with(|| what.to_string());
+    });
+    false
+}
+
+/// Status and byte counts.
+pub fn progress(handle: u64) -> (u32, u64, u64) {
+    let status = updates()
+        .open
+        .get(&handle)
+        .map_or(update_status::INVALID, |u| u.status);
+    (status, 0, 0)
+}
+
+/// Sends the update as call.
+pub fn submit(pipe: HSteamPipe, user: HSteamUser, handle: u64) -> SteamApiCall {
+    let Some(update) = updates().open.get(&handle).cloned() else {
+        return 0;
+    };
+    let id = update.id;
+    if let Some(what) = &update.refused {
+        // Fail without asking Steam.
+        let call = state().start_call(pipe);
+        if call != 0 {
+            log::line(&format!("SubmitItemUpdate {id}: {what} unsupported"));
+            let bytes = submit_bytes(eresult::FAIL, false, id);
+            state().finish_call(call, callback::SUBMIT_UPDATE, &bytes, false);
+        }
+        updates().open.remove(&handle);
+        return call;
+    }
+    edit_update(handle, |u| u.status = update_status::COMMITTING);
+    let build = move |reply: &ipc::Reply| {
+        updates().open.remove(&handle);
+        let result = match reply {
+            Ok(_) => eresult::OK,
+            Err(e) => {
+                log::line(&format!("SubmitItemUpdate {id} failed: {e}"));
+                reply_result(reply)
+            }
+        };
+        submit_bytes(result, false, id).to_vec()
+    };
+    ipc::api_call(
+        pipe,
+        user,
+        cmd::UGC_UPDATE,
+        &update.payload(),
+        callback::SUBMIT_UPDATE,
+        build,
+    )
 }
 
 #[cfg(test)]

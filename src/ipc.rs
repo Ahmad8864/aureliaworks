@@ -75,6 +75,8 @@ pub mod cmd {
     pub const UGC_SUBSCRIBED: u8 = 73;
     pub const UGC_ITEM_STATE: u8 = 74;
     pub const UGC_DOWNLOAD: u8 = 75;
+    pub const UGC_CREATE: u8 = 76;
+    pub const UGC_UPDATE: u8 = 77;
     /// Avatars; 90-94 reserved.
     pub const AVATAR: u8 = 90;
     /// Invites range is 95-99.
@@ -100,6 +102,15 @@ pub mod ugc_kind {
     pub const ALL_CURSOR: u8 = 1;
     pub const DETAILS: u8 = 2;
     pub const SUBSCRIBED: u8 = 3;
+    pub const USER: u8 = 4;
+}
+
+/// `UGC_UPDATE` field bits.
+pub mod ugc_update {
+    pub const TITLE: u8 = 1;
+    pub const DESCRIPTION: u8 = 2;
+    pub const VISIBILITY: u8 = 4;
+    pub const TAGS: u8 = 8;
 }
 
 /// `UGC_ITEM_STATE` flag bits.
@@ -384,6 +395,19 @@ pub struct UgcItem {
     pub votes_down: u32,
     pub score: f32,
     pub children: u32,
+    pub metadata: String,
+    pub kv_tags: Vec<(String, String)>,
+    pub previews: Vec<UgcPreview>,
+}
+
+/// One extra preview of an item.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct UgcPreview {
+    /// Image URL or YouTube ID.
+    pub url: String,
+    pub file_name: String,
+    /// `EItemPreviewType`.
+    pub kind: u32,
 }
 
 impl UgcItem {
@@ -414,6 +438,27 @@ impl UgcItem {
             votes_down: f.u32()?,
             score: f32::from_bits(f.u32()?),
             children: f.u32()?,
+            metadata: text(f.blob()?),
+            kv_tags: {
+                let n = f.u32()?;
+                let mut tags = Vec::new();
+                for _ in 0..n {
+                    tags.push((text(f.blob()?), text(f.blob()?)));
+                }
+                tags
+            },
+            previews: {
+                let n = f.u32()?;
+                let mut previews = Vec::new();
+                for _ in 0..n {
+                    previews.push(UgcPreview {
+                        url: text(f.blob()?),
+                        file_name: text(f.blob()?),
+                        kind: f.u32()?,
+                    });
+                }
+                previews
+            },
         })
     }
 }

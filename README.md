@@ -97,12 +97,14 @@ Games that cannot finish a purchase this way:
 
 `ISteamUGC` versions 004 to 010, 012 to 018, 020 and 021 answer through the daemon:
 
-- Queries: `CreateQueryAllUGCRequest` (page or cursor), `CreateQueryUGCDetailsRequest`, and `CreateQueryUserUGCRequest` for the player's own subscribed list. `SetSearchText` and `AddRequiredTag` shape the query; output-only setters are accepted. `SendQueryUGCRequest` completes with `SteamUGCQueryCompleted_t`, and `GetQueryUGCResult` fills `SteamUGCDetails_t` from `PublishedFile.QueryFiles` / `GetDetails`. Other user lists return `k_UGCQueryHandleInvalid`.
+- Queries: `CreateQueryAllUGCRequest` (page or cursor), `CreateQueryUGCDetailsRequest`, and `CreateQueryUserUGCRequest` for the player's own subscribed list and any account's published list (`PublishedFile.GetUserFiles`). `SetSearchText`, `AddRequiredTag` and `AddExcludedTag` shape the query; output-only setters are accepted. `SendQueryUGCRequest` completes with `SteamUGCQueryCompleted_t`, and `GetQueryUGCResult` fills `SteamUGCDetails_t` from `PublishedFile.QueryFiles` / `GetDetails`. `GetQueryUGCMetadata`, `GetQueryUGCPreviewURL`, the key-value tag getters (by index and by key) and the additional-preview getters (version 008 and later) read the same answer. Other user lists (voted, favorited, ...) return `k_UGCQueryHandleInvalid`.
 - `SubscribeItem` / `UnsubscribeItem` change the real subscription. `GetNumSubscribedItems` and `GetSubscribedItems` read it.
-- `GetItemState`, `GetItemInstallInfo` and `GetItemDownloadInfo` read Aurelia's `appworkshop_<appid>.acf` and the content folder; `NeedsUpdate` compares the installed manifest with Steam's.
+- `GetItemState`, `GetItemInstallInfo` and `GetItemDownloadInfo` read Aurelia's `appworkshop_<appid>.acf` and the content folder; `NeedsUpdate` compares the installed manifest with Steam's. Answers are cached for 2 s per item (not while downloading), and subscribing or downloading drops the entry.
 - `DownloadItem` has the daemon download the item with Aurelia's Workshop installer; the daemon pushes the result and the game gets `DownloadItemResult_t` and, on success, `ItemInstalled_t`.
 
-Struct sizes follow the interface version, because `SteamUGCQueryCompleted_t`, `SteamUGCDetails_t` and `ItemInstalled_t` grew over SDK releases. Versions without a verified layout (001 to 003, 011, 019) stay stubs. Publishing is not implemented yet.
+Struct sizes follow the interface version, because `SteamUGCQueryCompleted_t`, `SteamUGCDetails_t` and `ItemInstalled_t` grew over SDK releases. Versions without a verified layout (001 to 003, 011, 019) stay stubs.
+
+Publishing is off by default and turned on with `aurelia config steamworks-client --workshop-publish on`. Then `CreateItem` creates an item with `PublishedFile.Publish` (`CreateItemResult_t`), and `StartItemUpdate` with `SetItemTitle`, `SetItemDescription`, `SetItemVisibility` and `SetItemTags` is sent by `SubmitItemUpdate` as `PublishedFile.Update` (`SubmitItemUpdateResult_t`). Content folders, preview images and videos, metadata, key-value tags and non-English text are not supported: those setters return false and the following `SubmitItemUpdate` fails without contacting Steam. With publishing off, both calls fail with `k_EResultFail`.
 
 ## Invites and joining
 

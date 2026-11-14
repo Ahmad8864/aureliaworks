@@ -16,6 +16,12 @@ const SID: u64 = 76_561_197_960_287_930;
 const DIE: u64 = 666;
 
 static SUBSCRIBED: Mutex<Vec<u64>> = Mutex::new(Vec::new());
+/// Item-state requests per item.
+static STATE_ASKS: Mutex<Vec<u64>> = Mutex::new(Vec::new());
+/// Update bodies the game sent.
+static UPDATES: Mutex<Vec<Vec<u8>>> = Mutex::new(Vec::new());
+/// User-list queries: account, list.
+static USER_LISTS: Mutex<Vec<(u32, u32, Vec<String>)>> = Mutex::new(Vec::new());
 
 fn item(out: &mut Vec<u8>, id: u64, title: &str) {
     out.extend_from_slice(&id.to_le_bytes());
@@ -35,6 +41,30 @@ fn item(out: &mut Vec<u8>, id: u64, title: &str) {
     out.extend_from_slice(&[0; 8]);
     ipc::put_blob(out, b"");
     out.extend_from_slice(&[0; 16]);
+    ipc::put_blob(out, b"{\"v\":2}");
+    out.extend_from_slice(&1u32.to_le_bytes());
+    ipc::put_blob(out, b"mode");
+    ipc::put_blob(out, b"ctf");
+    out.extend_from_slice(&1u32.to_le_bytes());
+    ipc::put_blob(out, b"dQw4w9WgXcQ");
+    ipc::put_blob(out, b"clip.mp4");
+    out.extend_from_slice(&1u32.to_le_bytes());
+}
+
+/// Skips to the query trailer.
+fn query_trailer(b: &mut Fields) -> (Vec<String>, u32, u32) {
+    let text = |x: &[u8]| String::from_utf8_lossy(x).into_owned();
+    let _ = (b.u32(), b.u32(), b.blob(), b.blob());
+    for _ in 0..b.u32().unwrap() {
+        b.blob();
+    }
+    for _ in 0..b.u32().unwrap() {
+        b.u64();
+    }
+    let excluded = (0..b.u32().unwrap())
+        .map(|_| text(b.blob().unwrap()))
+        .collect();
+    (excluded, b.u32().unwrap(), b.u32().unwrap())
 }
 
 fn page(ids: &[u64]) -> Vec<u8> {
@@ -75,6 +105,11 @@ fn serve(mut stream: UnixStream) {
                     respond(&mut stream, id, status::OK, &page(&[42, 43]))
                 }
                 ugc_kind::DETAILS => respond(&mut stream, id, status::OK, &page(&[42])),
+                ugc_kind::USER => {
+                    let (excluded, account, list) = query_trailer(&mut b);
+                    USER_LISTS.lock().unwrap().push((account, list, excluded));
+                    respond(&mut stream, id, status::OK, &page(&[77]));
+                }
                 _ => {
                     let subs = SUBSCRIBED.lock().unwrap().clone();
                     respond(&mut stream, id, status::OK, &page(&subs));
@@ -102,6 +137,7 @@ fn serve(mut stream: UnixStream) {
                 if item == DIE {
                     return;
                 }
+                STATE_ASKS.lock().unwrap().push(item);
                 let installed = item == 42;
                 let mut out = vec![if installed { ugc_flag::INSTALLED } else { 0 }];
                 out.extend_from_slice(&64u64.to_le_bytes());
@@ -118,6 +154,19 @@ fn serve(mut stream: UnixStream) {
                 p.extend_from_slice(&item.to_le_bytes());
                 p.extend_from_slice(&(if item == 13 { 2i32 } else { 1 }).to_le_bytes());
                 ipc::write_frame(&mut stream, frame::PUSH, &p).unwrap();
+            }
+            cmd::UGC_CREATE => {
+                let file_type = b.u32().unwrap();
+                respond(
+                    &mut stream,
+                    id,
+                    status::OK,
+                    &(900 + u64::from(file_type)).to_le_bytes(),
+                );
+            }
+            cmd::UGC_UPDATE => {
+                UPDATES.lock().unwrap().push(body.clone());
+                respond(&mut stream, id, status::OK, &[]);
             }
             _ => respond(&mut stream, id, status::UNSUPPORTED, &[]),
         }
@@ -285,9 +334,24 @@ fn workshop_queries_subscriptions_downloads() {
         unsafe { u.f::<Details>("CreateQueryUGCDetailsRequest")(u.obj.this, ids.as_ptr(), 1) };
     u.run(details, 280);
     assert_eq!(u.title(details, 0, 9772).as_deref(), Some("Item 42"));
+    extras(&u, details);
+
+    // Another user's published items.
     let other =
         unsafe { u.f::<User>("CreateQueryUserUGCRequest")(u.obj.this, 5, 0, 0, 0, 480, 480, 1) };
-    assert_eq!(other, u64::MAX, "only our subscribed list");
+    let nsfw = CString::new("NSFW").unwrap();
+    assert!(unsafe { u.f::<Text>("AddExcludedTag")(u.obj.this, other, nsfw.as_ptr()) });
+    u.run(other, 280);
+    assert_eq!(u.title(other, 0, 9772).as_deref(), Some("Item 77"));
+    assert_eq!(
+        USER_LISTS.lock().unwrap().clone(),
+        vec![(5, 0, vec!["NSFW".to_string()])]
+    );
+    let voted =
+        unsafe { u.f::<User>("CreateQueryUserUGCRequest")(u.obj.this, 5, 1, 0, 0, 480, 480, 1) };
+    assert_eq!(voted, u64::MAX, "other lists unsupported");
+
+    publishing(&u);
 
     // Subscriptions.
     let sub = unsafe { u.f::<ById>("SubscribeItem")(u.obj.this, 42) };
@@ -328,6 +392,15 @@ fn workshop_queries_subscriptions_downloads() {
         Ok("/w/42")
     );
     assert!(!unsafe { install(u.obj.this, 43, &mut size, folder.as_mut_ptr(), 32, &mut ts) });
+    let asks = |id: u64| {
+        STATE_ASKS
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|i| **i == id)
+            .count()
+    };
+    assert_eq!(asks(42), 1, "state cached between calls");
     let download = u.f::<Download>("DownloadItem");
     assert!(unsafe { download(u.obj.this, 42, true) });
     let result = u.wait(3406);
@@ -372,4 +445,190 @@ fn workshop_queries_subscriptions_downloads() {
     assert_eq!((u32_at(&bytes, 0), failed), (3, true));
 
     let _ = std::fs::remove_file(&socket);
+}
+
+type Meta = unsafe extern "C" fn(*mut c_void, u64, u32, *mut c_char, u32) -> bool;
+type Num = unsafe extern "C" fn(*mut c_void, u64, u32) -> u32;
+type KvAt =
+    unsafe extern "C" fn(*mut c_void, u64, u32, u32, *mut c_char, u32, *mut c_char, u32) -> bool;
+type KvByKey = unsafe extern "C" fn(*mut c_void, u64, u32, *const c_char, *mut c_char, u32) -> bool;
+type PreviewAt = unsafe extern "C" fn(
+    *mut c_void,
+    u64,
+    u32,
+    u32,
+    *mut c_char,
+    u32,
+    *mut c_char,
+    u32,
+    *mut u32,
+) -> bool;
+type CreateItem = unsafe extern "C" fn(*mut c_void, u32, u32) -> u64;
+type StartUpdate = unsafe extern "C" fn(*mut c_void, u32, u64) -> u64;
+type SetText = unsafe extern "C" fn(*mut c_void, u64, *const c_char) -> bool;
+type SetVis = unsafe extern "C" fn(*mut c_void, u64, u32) -> bool;
+type SetTags = unsafe extern "C" fn(*mut c_void, u64, *const StringArray) -> bool;
+type Submit = unsafe extern "C" fn(*mut c_void, u64, *const c_char) -> u64;
+type Progress = unsafe extern "C" fn(*mut c_void, u64, *mut u64, *mut u64) -> u32;
+
+#[repr(C, packed(4))]
+struct StringArray {
+    strings: *const *const c_char,
+    count: i32,
+}
+
+fn c_text(buf: &[c_char]) -> String {
+    unsafe { CStr::from_ptr(buf.as_ptr()) }
+        .to_string_lossy()
+        .into_owned()
+}
+
+/// Metadata, key-value tags, previews.
+fn extras(u: &Ugc, q: u64) {
+    let mut a = [0 as c_char; 64];
+    let mut b = [0 as c_char; 64];
+    unsafe {
+        assert!(u.f::<Meta>("GetQueryUGCMetadata")(
+            u.obj.this,
+            q,
+            0,
+            a.as_mut_ptr(),
+            64
+        ));
+        assert_eq!(c_text(&a), "{\"v\":2}");
+        assert!(!u.f::<Meta>("GetQueryUGCMetadata")(
+            u.obj.this,
+            q,
+            5,
+            a.as_mut_ptr(),
+            64
+        ));
+        assert_eq!(
+            u.f::<Num>("GetQueryUGCNumKeyValueTags")(u.obj.this, q, 0),
+            1
+        );
+        let by_index = u.f::<KvAt>("GetQueryUGCKeyValueTag");
+        // The key overload's table name.
+        let by_key = u.f::<KvByKey>("GetQueryFirstUGCKeyValueTag");
+        assert!(by_index(
+            u.obj.this,
+            q,
+            0,
+            0,
+            a.as_mut_ptr(),
+            64,
+            b.as_mut_ptr(),
+            64
+        ));
+        assert_eq!((c_text(&a), c_text(&b)), ("mode".into(), "ctf".into()));
+        assert!(!by_index(
+            u.obj.this,
+            q,
+            0,
+            1,
+            a.as_mut_ptr(),
+            64,
+            b.as_mut_ptr(),
+            64
+        ));
+        assert!(by_key(
+            u.obj.this,
+            q,
+            0,
+            c"mode".as_ptr(),
+            b.as_mut_ptr(),
+            64
+        ));
+        assert_eq!(c_text(&b), "ctf");
+        assert!(!by_key(
+            u.obj.this,
+            q,
+            0,
+            c"map".as_ptr(),
+            b.as_mut_ptr(),
+            64
+        ));
+        assert_eq!(
+            u.f::<Num>("GetQueryUGCNumAdditionalPreviews")(u.obj.this, q, 0),
+            1
+        );
+        let mut kind = 9u32;
+        let preview = u.f::<PreviewAt>("GetQueryUGCAdditionalPreview");
+        assert!(preview(
+            u.obj.this,
+            q,
+            0,
+            0,
+            a.as_mut_ptr(),
+            64,
+            b.as_mut_ptr(),
+            64,
+            &mut kind
+        ));
+        assert_eq!(
+            (c_text(&a), c_text(&b), kind),
+            ("dQw4w9WgXcQ".into(), "clip.mp4".into(), 1)
+        );
+    }
+}
+
+/// Create, edit, submit; refused uploads.
+fn publishing(u: &Ugc) {
+    unsafe {
+        let call = u.f::<CreateItem>("CreateItem")(u.obj.this, 480, 0);
+        let (bytes, failed) = u.result(call, 3403, 16);
+        assert!(!failed);
+        assert_eq!(u32_at(&bytes, 0), 1);
+        assert_eq!(&bytes[4..12], &900u64.to_le_bytes());
+
+        let handle = u.f::<StartUpdate>("StartItemUpdate")(u.obj.this, 480, 900);
+        assert_ne!(handle, u64::MAX);
+        let mut done = 7u64;
+        let mut total = 7u64;
+        let progress = u.f::<Progress>("GetItemUpdateProgress");
+        assert_eq!(progress(u.obj.this, handle, &mut done, &mut total), 1);
+        assert!(u.f::<SetText>("SetItemTitle")(
+            u.obj.this,
+            handle,
+            c"Castle".as_ptr()
+        ));
+        assert!(u.f::<SetVis>("SetItemVisibility")(u.obj.this, handle, 2));
+        let tags = [c"Maps".as_ptr(), c"PvP".as_ptr()];
+        let array = StringArray {
+            strings: tags.as_ptr(),
+            count: 2,
+        };
+        assert!(u.f::<SetTags>("SetItemTags")(u.obj.this, handle, &array));
+        let call = u.f::<Submit>("SubmitItemUpdate")(u.obj.this, handle, c"note".as_ptr());
+        let (bytes, failed) = u.result(call, 3404, 16);
+        assert_eq!((u32_at(&bytes, 0), failed), (1, false));
+        assert_eq!(&bytes[8..16], &900u64.to_le_bytes());
+        let sent = UPDATES.lock().unwrap().clone();
+        assert_eq!(sent.len(), 1);
+        let mut f = Fields::new(&sent[0]);
+        assert_eq!((f.u64(), f.u8()), (Some(900), Some(1 | 4 | 8)));
+        assert_eq!(f.blob(), Some(&b"Castle"[..]));
+        assert_eq!(
+            progress(u.obj.this, handle, &mut done, &mut total),
+            0,
+            "handle done"
+        );
+
+        // Uploads fail without asking Steam.
+        let handle = u.f::<StartUpdate>("StartItemUpdate")(u.obj.this, 480, 900);
+        assert!(!u.f::<SetText>("SetItemContent")(
+            u.obj.this,
+            handle,
+            c"/tmp/mod".as_ptr()
+        ));
+        assert!(u.f::<SetText>("SetItemTitle")(
+            u.obj.this,
+            handle,
+            c"X".as_ptr()
+        ));
+        let call = u.f::<Submit>("SubmitItemUpdate")(u.obj.this, handle, std::ptr::null());
+        let (bytes, _) = u.result(call, 3404, 16);
+        assert_eq!(u32_at(&bytes, 0), 2);
+        assert_eq!(UPDATES.lock().unwrap().len(), 1, "nothing sent");
+    }
 }
