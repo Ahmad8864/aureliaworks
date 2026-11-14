@@ -73,6 +73,8 @@ pub mod dlc_flag {
 /// Pushed message kinds.
 pub mod push {
     pub const TICKET_AUTH: u8 = 1;
+    pub const MICROTXN_PENDING: u8 = 80;
+    pub const MICROTXN_RESULT: u8 = 81;
 }
 
 /// Auth ticket kinds.
@@ -224,6 +226,18 @@ pub struct TicketAuth {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Push {
     TicketAuth(TicketAuth),
+    /// Purchase waits for web approval.
+    MicroTxnPending {
+        app_id: u32,
+        order_id: u64,
+        url: String,
+    },
+    /// The user's purchase decision.
+    MicroTxnResult {
+        app_id: u32,
+        order_id: u64,
+        authorized: bool,
+    },
     Unknown(u8),
 }
 
@@ -240,6 +254,16 @@ impl Push {
                 estate: f.u32()?,
                 response: f.u32()?,
             })),
+            push::MICROTXN_PENDING => Some(Self::MicroTxnPending {
+                app_id: f.u32()?,
+                order_id: f.u64()?,
+                url: String::from_utf8_lossy(f.blob()?).into_owned(),
+            }),
+            push::MICROTXN_RESULT => Some(Self::MicroTxnResult {
+                app_id: f.u32()?,
+                order_id: f.u64()?,
+                authorized: f.u8()? != 0,
+            }),
             other => Some(Self::Unknown(other)),
         }
     }

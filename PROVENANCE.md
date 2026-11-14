@@ -24,5 +24,7 @@ Every declaration in the `aurelia-steamworks-abi` crate (`abi/src/lib.rs`) is wr
 | Parameters of `GetAuthSessionTicket` (buffer, capacity, written length; `SteamUser022` and later add a remote identity pointer), `GetAuthTicketForWebApi` (identity C string, `SteamUser023`), `CancelAuthTicket` (handle) | gbe_fork `sdk/steam/isteamuser*.h`, compared with grep |
 | `EAuthSessionResponse` 0 is OK | gbe_fork `sdk/steam/steamclientpublic.h` |
 | Verdicts on our own tickets (`ClientTicketAuthComplete`) carry the validating SteamID, owner and response | node-steam-user `components/appauth.js` (`authTicketStatus`) |
+| `MicroTxnAuthorizationResponse_t`: callback ID 152, 16 bytes (app ID at 0, order ID at 4, authorized byte at 12); same on i386 and x86_64 | A C++ probe compiled against gbe_fork `sdk/steam` headers with `g++` and `g++ -m32` |
+| `ClientMicroTxnAuthRequest` (EMsg 5504) body: one byte, then binary KeyValues order details (`appid`, `orderid`, `transid`) and wallet details; approval page `checkout.steampowered.com/checkout/approvetxn/<transid>/` (parsed by the Aurelia daemon) | Citrinate/CS2Interface `CSClient/SteamMessage.cs` (Apache-2.0), facts only |
 
 When adding an interface, add a row here.

@@ -9,6 +9,8 @@ mod iface;
 pub mod ipc;
 mod licensing;
 pub mod log;
+mod microtxn;
+mod pushes;
 pub mod state;
 mod stubs;
 mod user;

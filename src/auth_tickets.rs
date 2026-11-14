@@ -177,9 +177,9 @@ extern "C" fn cancel_auth_ticket(this: *mut Iface, handle: u32) {
 }
 
 /// Queue callbacks for daemon verdicts.
-pub fn deliver(pushes: Vec<Push>) {
+pub fn deliver(pushes: &[Push]) {
     for push in pushes {
-        let Push::TicketAuth(verdict) = push else {
+        let Push::TicketAuth(verdict) = *push else {
             continue;
         };
         let pipe = {
@@ -194,16 +194,6 @@ pub fn deliver(pushes: Vec<Push>) {
         let Some(pipe) = pipe else { continue };
         let data = validate_response(&verdict);
         state().post_callback(pipe, VALIDATE_TICKET_RESPONSE, &data);
-    }
-}
-
-/// Drain pushes from the connection.
-pub fn pump() {
-    if let Some(daemon) = ipc::current() {
-        let pushes = daemon.take_pushes();
-        if !pushes.is_empty() {
-            deliver(pushes);
-        }
     }
 }
 

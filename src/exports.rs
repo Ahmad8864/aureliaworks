@@ -8,7 +8,7 @@ use aurelia_steamworks_abi::{
 
 use crate::guard::guard;
 use crate::state::state;
-use crate::{auth_tickets, iface, log, utils};
+use crate::{iface, log, pushes, utils};
 
 /// # Safety
 /// Pointers null or valid.
@@ -47,7 +47,7 @@ pub unsafe extern "C" fn Steam_BGetCallback(pipe: HSteamPipe, msg: *mut Callback
         if msg.is_null() {
             return false;
         }
-        auth_tickets::pump();
+        pushes::pump();
         match state().next_callback(pipe) {
             Some(next) => {
                 // SAFETY: caller passes writable struct.
