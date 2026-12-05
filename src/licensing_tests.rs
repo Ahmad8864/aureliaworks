@@ -88,6 +88,7 @@ fn wire_parsers() {
         install_dir: "/g".into(),
         language: "de".into(),
         beta: String::new(),
+        depots: Vec::new(),
     };
     assert_eq!(AppInfo::parse(&info), Some(old.clone()), "older daemon");
     // Current daemon: trailing beta blob.
@@ -99,6 +100,13 @@ fn wire_parsers() {
             beta: "b".into(),
             ..old
         })
+    );
+    // Newest daemon: depot list too.
+    let mut with_depots = info.to_vec();
+    with_depots.extend_from_slice(&[0, 0, 0, 0, 1, 0, 0, 0, 7, 0, 0, 0]);
+    assert_eq!(
+        AppInfo::parse(&with_depots).map(|i| i.depots),
+        Some(vec![7])
     );
     assert_eq!(
         SessionInfo::parse(&[4, 3, 2, 1, 2, 0, 0, 0, b'U', b'S']),

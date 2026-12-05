@@ -64,7 +64,7 @@ fn implemented(version: &str, method: &str) -> Option<Slot> {
             .or_else(|| auth_tickets::method(method))
             .or_else(|| auth_sessions::method(method))
     } else if version.starts_with("STEAMAPPS_INTERFACE_VERSION") {
-        apps::method(method)
+        apps::method(version, method)
     } else if version.starts_with("STEAMAPPTICKET_INTERFACE_VERSION") {
         apps::ticket_method(method)
     } else if version.starts_with("STEAMREMOTESTORAGE_INTERFACE_VERSION") {
