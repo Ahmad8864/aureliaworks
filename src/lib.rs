@@ -10,6 +10,7 @@ pub mod exports;
 mod friends;
 mod global_stats;
 mod guard;
+mod http;
 mod iface;
 mod input;
 mod invites;

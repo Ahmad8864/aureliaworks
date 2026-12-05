@@ -70,6 +70,18 @@ The file methods work on the app's Cloud folder that the daemon names (`<Steam>/
 - Asynchronous, streaming, quota, UGC and Workshop methods are still stubs.
 - Without the daemon every call fails (false, 0 or an empty name).
 
+## HTTP (`ISteamHTTP`)
+
+`STEAMHTTP_INTERFACE_VERSION001` to `003` send the game's requests through the daemon, so the `.so` has no HTTP stack and Aurelia's proxy setting applies. The request is built locally (method, URL, headers, GET or POST parameters, raw body, timeouts, certificate check, cookie container) and sent as one `HTTP_SEND` (IPC command 140); the daemon answers once the response headers are in. The `.so` then pulls the body with `HTTP_READ` (141) in 256 KiB chunks and drops a released request's transfer with `HTTP_CANCEL` (142).
+
+- `SendHTTPRequest` finishes with `HTTPRequestCompleted_t` (2101) as call result and callback. `SendHTTPRequestAndStreamResponse` also posts `HTTPRequestHeadersReceived_t` (2102) and one `HTTPRequestDataReceived_t` (2103) per chunk, read with `GetHTTPStreamingResponseBodyData`.
+- `m_bRequestSuccessful` is true when a server answered, whatever the status code. A transport failure, a timeout (`GetHTTPRequestWasTimedOut`) or a missing daemon complete with it false: requests fail closed and nothing is answered locally. Daemons without HTTP support are logged once.
+- Call results accept the 20-byte `HTTPRequestCompleted_t` of SDKs before 1.32; `001` objects get 20 bytes.
+- GET, HEAD, DELETE and OPTIONS put parameters into the query; POST, PUT and PATCH send them form-encoded unless a raw body is set. The user agent is `Valve/Steam HTTP Client 1.0` plus `SetHTTPRequestUserAgentInfo`; a `User-Agent` header is refused. Header values with line breaks are refused.
+- Certificates are checked unless the game turns it off with `SetHTTPRequestRequiresVerifiedCertificate`. Without `SetHTTPRequestNetworkActivityTimeout` a transfer times out after 60 s without progress; `SetHTTPRequestAbsoluteTimeoutMS` caps the whole transfer.
+- Cookie containers live in the `.so`: `SetCookie` and, for containers that allow it, the response's `Set-Cookie` headers fill them, and matching cookies (domain and path) are sent as a `Cookie` header.
+- Only `http` and `https` URLs are accepted. Bodies are kept up to 256 MiB and raw request bodies up to 15 MiB; the daemon keeps at most 64 open transfers per game.
+
 ## Lobbies (`ISteamMatchmaking`)
 
 `SteamMatchMaking009` lobbies are real Steam lobbies: the daemon sends the CM matchmaking messages for create, join, leave, list (with string, numerical, near-value, slots and distance filters and a result count), lobby and member data, and chat. Steam's lobby data, member join/leave and chat broadcasts come back as `LobbyDataUpdate_t`, `LobbyChatUpdate_t` and `LobbyChatMsg_t`; `CreateLobby`, `JoinLobby` and `RequestLobbyList` finish as call results (`LobbyCreated_t`, `LobbyEnter_t`, `LobbyMatchList_t`), and a created lobby also posts `LobbyEnter_t`. Only the owner can change lobby data, type or member limit. Lobbies the game is in are left when it disconnects. Favorites, invites, game-server info, owner transfer, linked lobbies, older interface versions and the server browser (`ISteamMatchmakingServers`) are not implemented yet.

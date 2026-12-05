@@ -75,6 +75,8 @@ fn implemented(version: &str, method: &str) -> Option<Slot> {
         matchmaking::method(method)
     } else if version.starts_with("STEAMUSERSTATS_INTERFACE_VERSION") {
         user_stats::method(version, method)
+    } else if version.starts_with("STEAMHTTP_INTERFACE_VERSION") {
+        crate::http::method(method)
     } else if version.starts_with("STEAMUGC_INTERFACE_VERSION") {
         ugc::method(version, method)
     } else if matches!(
