@@ -82,9 +82,11 @@ pub fn parse_entries(bytes: &[u8]) -> Option<(i32, i32, Vec<Row>)> {
         };
         let details = f.blob()?;
         row.details = details
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .take(MAX_DETAILS)
-            .map(|c| i32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+            .map(|c| i32::from_le_bytes(*c))
             .collect();
         rows.push(row);
     }
