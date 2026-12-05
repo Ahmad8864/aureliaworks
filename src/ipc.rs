@@ -100,6 +100,25 @@ pub mod cmd {
     pub const NETWORK_CONFIG: u8 = 116;
     /// Proton setup range is 120-124.
     pub const LANGUAGES: u8 = 120;
+    /// HTTP range is 140-144.
+    pub const HTTP_SEND: u8 = 140;
+    pub const HTTP_READ: u8 = 141;
+    pub const HTTP_CANCEL: u8 = 142;
+}
+
+/// First byte of HTTP answers.
+pub mod http_outcome {
+    /// Send: headers follow. Read: data.
+    pub const OK: u8 = 0;
+    /// Read: body complete.
+    pub const END: u8 = 1;
+    pub const FAILED: u8 = 2;
+    pub const TIMED_OUT: u8 = 3;
+}
+
+/// `HTTP_SEND` flag bits.
+pub mod http_flag {
+    pub const VERIFY_CERT: u8 = 1;
 }
 
 /// Cloud info flag bits.

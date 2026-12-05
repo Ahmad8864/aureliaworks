@@ -31,6 +31,8 @@ struct Done {
     id: i32,
     data: Box<[u8]>,
     failed: bool,
+    /// Smallest buffer older SDKs pass.
+    min_len: usize,
 }
 
 struct Call {
@@ -178,6 +180,20 @@ impl State {
 
     /// Stores a result and queues 703.
     pub fn finish_call(&mut self, call: SteamApiCall, id: i32, data: &[u8], failed: bool) -> bool {
+        self.finish_call_min(call, id, data, failed, data.len())
+    }
+
+    /// Like `finish_call`; accepts shorter buffers.
+    ///
+    /// For structs that grew a tail.
+    pub fn finish_call_min(
+        &mut self,
+        call: SteamApiCall,
+        id: i32,
+        data: &[u8],
+        failed: bool,
+        min_len: usize,
+    ) -> bool {
         let Some(entry) = self.calls.get_mut(&call) else {
             return false;
         };
@@ -188,6 +204,7 @@ impl State {
             id,
             data: data.into(),
             failed,
+            min_len: min_len.min(data.len()),
         });
         let pipe = entry.pipe;
         let completed = SteamApiCallCompleted {
@@ -231,12 +248,13 @@ impl State {
         let Some(done) = &entry.done else {
             return Fetch::NotReady;
         };
-        if done.id != expected || out.len() < done.data.len() {
+        if done.id != expected || out.len() < done.min_len {
             entry.mismatched = true;
             return Fetch::NotReady;
         }
-        let (head, tail) = out.split_at_mut(done.data.len());
-        head.copy_from_slice(&done.data);
+        let n = out.len().min(done.data.len());
+        let (head, tail) = out.split_at_mut(n);
+        head.copy_from_slice(&done.data[..n]);
         tail.fill(0);
         let failed = done.failed;
         self.calls.remove(&call);
@@ -330,6 +348,30 @@ mod tests {
         );
         assert_eq!(out, [4, 5, 6, 7, 0, 0]);
         assert_eq!(s.failure_reason(pipe, call), failure::INVALID_HANDLE);
+    }
+
+    #[test]
+    fn grown_results_fit_older_buffers() {
+        let mut s = State::default();
+        let pipe = s.create_pipe();
+        let call = s.start_call(pipe);
+        assert!(s.finish_call_min(call, 5, &[1, 2, 3, 4, 5, 6], false, 4));
+        let mut short = [0u8; 3];
+        assert_eq!(s.fetch_result(pipe, call, &mut short, 5), Fetch::NotReady);
+        let mut old = [0xffu8; 4];
+        assert_eq!(
+            s.fetch_result(pipe, call, &mut old, 5),
+            Fetch::Copied { failed: false }
+        );
+        assert_eq!(old, [1, 2, 3, 4]);
+        let call = s.start_call(pipe);
+        // Minimum never exceeds the data.
+        assert!(s.finish_call_min(call, 5, &[9, 9], false, 99));
+        let mut out = [0u8; 2];
+        assert!(matches!(
+            s.fetch_result(pipe, call, &mut out, 5),
+            Fetch::Copied { .. }
+        ));
     }
 
     #[test]
