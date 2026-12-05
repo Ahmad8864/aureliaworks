@@ -59,6 +59,10 @@ pub mod cmd {
     pub const DLC_LIST: u8 = 6;
     pub const APP_INFO: u8 = 7;
     pub const SESSION_INFO: u8 = 8;
+    /// u64 peer, blob ticket.
+    pub const BEGIN_AUTH_SESSION: u8 = 9;
+    /// u64 peer.
+    pub const END_AUTH_SESSION: u8 = 10;
     /// Cloud folder and flags; 40-49 reserved.
     pub const CLOUD_INFO: u8 = 40;
     pub const CLOUD_QUOTA: u8 = 41;
@@ -579,6 +583,35 @@ impl AuthTicket {
             crc: f.u32()?,
             acknowledged: f.u8()? != 0,
             ticket: f.blob()?.to_vec(),
+        })
+    }
+}
+
+/// Daemon's answer to a peer ticket.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PeerBegin {
+    /// `EBeginAuthSessionResult`.
+    pub result: u32,
+    /// Steam verdict handle; 0 none.
+    pub handle: u32,
+    pub acknowledged: bool,
+    /// DLC apps the ticket lists.
+    pub dlcs: Vec<u32>,
+}
+
+impl PeerBegin {
+    pub fn parse(bytes: &[u8]) -> Option<Self> {
+        let mut f = Fields::new(bytes);
+        let result = f.u32()?;
+        let handle = f.u32()?;
+        let acknowledged = f.u8()? != 0;
+        let count = f.u32()?;
+        let dlcs = (0..count).map(|_| f.u32()).collect::<Option<_>>()?;
+        Some(Self {
+            result,
+            handle,
+            acknowledged,
+            dlcs,
         })
     }
 }
@@ -1319,6 +1352,27 @@ pub fn create_auth_ticket(
     put_blob(&mut body, identity.unwrap_or_default().as_bytes());
     let reply = request(pipe, user, cmd::CREATE_AUTH_TICKET, &body)?;
     AuthTicket::parse(&reply).ok_or(Error::Malformed)
+}
+
+/// Checks and lists a peer's ticket.
+pub fn begin_auth_session(
+    pipe: HSteamPipe,
+    user: HSteamUser,
+    peer: u64,
+    ticket: &[u8],
+) -> Result<PeerBegin, Error> {
+    let mut body = peer.to_le_bytes().to_vec();
+    put_blob(&mut body, ticket);
+    let reply = request(pipe, user, cmd::BEGIN_AUTH_SESSION, &body)?;
+    PeerBegin::parse(&reply).ok_or(Error::Malformed)
+}
+
+/// Unlists a peer; never waits.
+pub fn end_auth_session(pipe: HSteamPipe, user: HSteamUser, peer: u64) {
+    if let Some(daemon) = current() {
+        let body = peer.to_le_bytes();
+        daemon.request_async(pipe, user, cmd::END_AUTH_SESSION, &body, |_| {});
+    }
 }
 
 /// False when unknown or failed.
