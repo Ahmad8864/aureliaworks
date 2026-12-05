@@ -10,7 +10,9 @@ use std::time::{Duration, Instant};
 
 use aureliaworks_abi::{HSteamPipe, HSteamUser};
 
-use crate::ipc::{self, AppInfo, Daemon, Dlc, EncryptedTicket, Error, Languages, SessionInfo, cmd};
+use crate::ipc::{
+    self, AppInfo, Beta, Daemon, Dlc, EncryptedTicket, Error, Languages, SessionInfo, cmd,
+};
 use crate::log;
 
 /// Signature bytes after the body.
@@ -62,6 +64,9 @@ struct Cache {
     /// App to owner SteamID.
     owners: HashMap<u32, u64>,
     languages: Option<Languages>,
+    /// App to purchase time.
+    purchases: HashMap<u32, u32>,
+    betas: Option<Vec<Beta>>,
 }
 
 static CACHE: LazyLock<Mutex<Cache>> = LazyLock::new(Mutex::default);
@@ -247,6 +252,90 @@ pub fn dlc_installed(pipe: HSteamPipe, user: HSteamUser, app: u32) -> bool {
     let usable = dlcs(pipe, user)
         .is_some_and(|list| list.iter().any(|dlc| dlc.app_id == app && dlc.usable()));
     usable && owns(pipe, user, app)
+}
+
+/// Earliest purchase; 0 when unknown.
+pub fn purchase_time(pipe: HSteamPipe, user: HSteamUser, app: u32) -> u32 {
+    let Some(d) = daemon() else { return 0 };
+    if app == 0 {
+        return 0;
+    }
+    if let Some(&time) = cache(&d).purchases.get(&app) {
+        return time;
+    }
+    let reply = d.request_for(app, pipe, user, cmd::PURCHASE_TIME, &[]);
+    let time = match reply.map(|b| ipc::Fields::new(&b).u32()) {
+        Ok(Some(time)) => time,
+        Ok(None) => {
+            note("purchase time", &Error::Malformed);
+            return 0;
+        }
+        Err(e) => {
+            note(&format!("purchase time {app}"), &e);
+            return 0;
+        }
+    };
+    cache(&d).purchases.insert(app, time);
+    time
+}
+
+/// The game's beta branches.
+pub fn betas(pipe: HSteamPipe, user: HSteamUser) -> Option<Vec<Beta>> {
+    let d = daemon()?;
+    if let Some(list) = &cache(&d).betas {
+        return Some(list.clone());
+    }
+    let reply = d.request(pipe, user, cmd::BETAS, &[]);
+    let list = match reply.map(|b| Beta::parse_list(&b)) {
+        Ok(Some(list)) => list,
+        Ok(None) => {
+            note("betas", &Error::Malformed);
+            return None;
+        }
+        Err(e) => {
+            note("betas", &e);
+            return None;
+        }
+    };
+    cache(&d).betas = Some(list.clone());
+    Some(list)
+}
+
+/// Asks the daemon to switch branch.
+pub fn set_beta(pipe: HSteamPipe, user: HSteamUser, name: &str) -> bool {
+    let Some(d) = daemon() else { return false };
+    let mut body = Vec::new();
+    ipc::put_blob(&mut body, name.as_bytes());
+    let result = d.request(pipe, user, cmd::SET_BETA, &body);
+    // Manifest changed either way.
+    let app = d.app_id();
+    let mut c = cache(&d);
+    c.betas = None;
+    c.apps.remove(&app);
+    drop(c);
+    match result {
+        Ok(_) => true,
+        Err(e) => {
+            note(&format!("set beta {name:?}"), &e);
+            false
+        }
+    }
+}
+
+/// Enables or disables a DLC.
+pub fn set_dlc(pipe: HSteamPipe, user: HSteamUser, dlc: u32, enable: bool) -> bool {
+    let Some(d) = daemon() else { return false };
+    let mut body = dlc.to_le_bytes().to_vec();
+    body.push(u8::from(enable));
+    let result = d.request(pipe, user, cmd::SET_DLC, &body);
+    cache(&d).dlcs = None;
+    match result {
+        Ok(_) => true,
+        Err(e) => {
+            note(&format!("set DLC {dlc}"), &e);
+            false
+        }
+    }
 }
 
 /// Install facts of `app`.

@@ -17,6 +17,9 @@ const LENDER: u64 = 76_561_197_960_287_999;
 const APP: u32 = 480;
 const DIE: u32 = 666;
 const TIME: u32 = 1_800_000_000;
+const BOUGHT: u32 = 1_500_000_000;
+/// Join text Aurelia would export.
+const JOIN_LINE: &str = "+connect 10.0.0.2:27015";
 
 /// What one fake daemon answers.
 #[derive(Clone)]
@@ -56,6 +59,23 @@ fn dlc_list() -> Vec<u8> {
     out
 }
 
+fn betas() -> Vec<u8> {
+    let mut out = 3u32.to_le_bytes().to_vec();
+    let rows: [(&[u8], u32, u32, &[u8]); 3] = [
+        (b"public", 3, 70, b""),
+        (b"experimental", 26, 77, b"Next"),
+        (b"qa", 4, 78, b""),
+    ];
+    for (name, flags, build, desc) in rows {
+        ipc::put_blob(&mut out, name);
+        out.extend_from_slice(&flags.to_le_bytes());
+        out.extend_from_slice(&build.to_le_bytes());
+        out.extend_from_slice(&TIME.to_le_bytes());
+        ipc::put_blob(&mut out, desc);
+    }
+    out
+}
+
 fn answer(script: &Script, app: u32, command: u8, body: &[u8]) -> Option<(u8, Vec<u8>)> {
     let ok = |body: Vec<u8>| Some((status::OK, body));
     match command {
@@ -81,6 +101,9 @@ fn answer(script: &Script, app: u32, command: u8, body: &[u8]) -> Option<(u8, Ve
                 ipc::put_blob(&mut out, b"/games/Spacewar");
                 ipc::put_blob(&mut out, b"german");
                 ipc::put_blob(&mut out, b"experimental");
+                for v in [2u32, 481, 482] {
+                    out.extend_from_slice(&v.to_le_bytes());
+                }
             } else {
                 out.extend_from_slice(&0u32.to_le_bytes());
                 ipc::put_blob(&mut out, b"");
@@ -100,6 +123,12 @@ fn answer(script: &Script, app: u32, command: u8, body: &[u8]) -> Option<(u8, Ve
             ipc::put_blob(&mut out, if issued { &ticket } else { &[] });
             ok(out)
         }
+        cmd::PURCHASE_TIME if app == APP => ok(BOUGHT.to_le_bytes().to_vec()),
+        cmd::PURCHASE_TIME => ok(vec![0; 4]),
+        cmd::BETAS => ok(betas()),
+        cmd::SET_BETA if body[4..] == *b"public" => ok(Vec::new()),
+        cmd::SET_BETA => Some((status::FAILED, b"no such branch".to_vec())),
+        cmd::SET_DLC => ok(Vec::new()),
         _ => Some((status::UNSUPPORTED, Vec::new())),
     }
 }
@@ -375,6 +404,142 @@ impl Session {
     fn overlay(&self) -> bool {
         unsafe { self.utils.slot::<BoolFn>("IsOverlayEnabled")(self.utils.this) }
     }
+
+    fn family_shared(&self) -> bool {
+        let f = self.apps.slot::<BoolFn>("BIsSubscribedFromFamilySharing");
+        unsafe { f(self.apps.this) }
+    }
+
+    fn purchased(&self, app: u32) -> u32 {
+        type F = unsafe extern "C" fn(*mut c_void, u32) -> u32;
+        let f = self.apps.slot::<F>("GetEarliestPurchaseUnixTime");
+        unsafe { f(self.apps.this, app) }
+    }
+
+    fn depots(&self, app: u32) -> Vec<u32> {
+        type F = unsafe extern "C" fn(*mut c_void, u32, *mut u32, u32) -> u32;
+        let mut out = [0u32; 8];
+        let f = self.apps.slot::<F>("GetInstalledDepots");
+        let n = unsafe { f(self.apps.this, app, out.as_mut_ptr(), 8) };
+        out[..n as usize].to_vec()
+    }
+
+    fn install_dlc(&self, app: u32) {
+        type F = unsafe extern "C" fn(*mut c_void, u32);
+        unsafe { self.apps.slot::<F>("InstallDLC")(self.apps.this, app) }
+    }
+
+    fn proof_keys(&self) {
+        type F = unsafe extern "C" fn(*mut c_void);
+        let f = self.apps.slot::<F>("RequestAllProofOfPurchaseKeys");
+        unsafe { f(self.apps.this) }
+    }
+
+    fn num_betas(&self) -> (c_int, c_int, c_int) {
+        type F = unsafe extern "C" fn(*mut c_void, *mut c_int, *mut c_int) -> c_int;
+        let (mut available, mut private) = (0, 0);
+        let f = self.apps.slot::<F>("GetNumBetas");
+        let n = unsafe { f(self.apps.this, &mut available, &mut private) };
+        (n, available, private)
+    }
+
+    fn beta_info(&self, index: c_int) -> Option<(String, u32, u32, String)> {
+        type F = unsafe extern "C" fn(
+            *mut c_void,
+            c_int,
+            *mut u32,
+            *mut u32,
+            *mut c_char,
+            c_int,
+            *mut c_char,
+            c_int,
+        ) -> bool;
+        let (mut flags, mut build) = (0, 0);
+        let mut name = [0 as c_char; 32];
+        let mut desc = [0 as c_char; 32];
+        let f = self.apps.slot::<F>("GetBetaInfo");
+        let ok = unsafe {
+            f(
+                self.apps.this,
+                index,
+                &mut flags,
+                &mut build,
+                name.as_mut_ptr(),
+                32,
+                desc.as_mut_ptr(),
+                32,
+            )
+        };
+        let text = |b: &[c_char]| {
+            unsafe { CStr::from_ptr(b.as_ptr()) }
+                .to_string_lossy()
+                .into_owned()
+        };
+        ok.then(|| (text(&name), flags, build, text(&desc)))
+    }
+
+    fn set_beta(&self, name: &CStr) -> bool {
+        type F = unsafe extern "C" fn(*mut c_void, *const c_char) -> bool;
+        unsafe { self.apps.slot::<F>("SetActiveBeta")(self.apps.this, name.as_ptr()) }
+    }
+
+    fn launch_line(&self) -> (c_int, String) {
+        type F = unsafe extern "C" fn(*mut c_void, *mut c_char, c_int) -> c_int;
+        let mut buf = [0 as c_char; 64];
+        let f = self.apps.slot::<F>("GetLaunchCommandLine");
+        let n = unsafe { f(self.apps.this, buf.as_mut_ptr(), 64) };
+        let s = unsafe { CStr::from_ptr(buf.as_ptr()) };
+        (n, s.to_string_lossy().into_owned())
+    }
+
+    /// Queued callbacks, freed.
+    fn callbacks(&self) -> Vec<(i32, Vec<u8>)> {
+        let mut out = Vec::new();
+        while let Some(msg) = next(self.get_cb, self.pipe) {
+            let (param, size) = ({ msg.param }, { msg.param_size });
+            let data = unsafe { std::slice::from_raw_parts(param, size as usize) }.to_vec();
+            out.push(({ msg.callback }, data));
+            unsafe { (self.free_cb)(self.pipe) };
+        }
+        out
+    }
+
+    /// Waits; returns result and failed.
+    fn wait_call(&self, call: u64, id: i32, size: usize) -> (Vec<u8>, bool) {
+        assert_ne!(call, 0);
+        let deadline = Instant::now() + Duration::from_secs(10);
+        'wait: loop {
+            for (cb, data) in self.callbacks() {
+                if cb == SteamApiCallCompleted::ID && data[..8] == call.to_le_bytes() {
+                    break 'wait;
+                }
+            }
+            assert!(Instant::now() < deadline, "no call result");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let mut result = vec![0u8; size];
+        let mut failed = false;
+        let ok = unsafe {
+            (self.get_result)(
+                self.pipe,
+                call,
+                result.as_mut_ptr().cast(),
+                size as c_int,
+                id,
+                &mut failed,
+            )
+        };
+        assert!(ok);
+        (result, failed)
+    }
+
+    fn file_details(&self, path: &Path) -> (Vec<u8>, bool) {
+        type F = unsafe extern "C" fn(*mut c_void, *const c_char) -> u64;
+        let name = CString::new(path.to_str().unwrap()).unwrap();
+        let f = self.apps.slot::<F>("GetFileDetails");
+        let call = unsafe { f(self.apps.this, name.as_ptr()) };
+        self.wait_call(call, 1023, 36)
+    }
 }
 
 #[test]
@@ -403,6 +568,7 @@ fn owned_not_owned_and_daemon_down() {
     unsafe {
         std::env::set_var(ipc::SOCKET_ENV, &owner);
         std::env::set_var("SteamAppId", "480");
+        std::env::set_var("AURELIA_LAUNCH_COMMAND_LINE", JOIN_LINE);
     }
     let lib = Lib::open();
     let create: CreateInterface = lib.sym("CreateInterface");
@@ -448,6 +614,56 @@ fn owned_not_owned_and_daemon_down() {
     assert_eq!(s.country(), "DE");
     assert!(!s.overlay());
 
+    // ISteamApps extras.
+    assert!(s.family_shared(), "lent by LENDER");
+    assert_eq!(s.purchased(APP), BOUGHT);
+    assert_eq!(s.purchased(70), 0);
+    assert_eq!(s.depots(APP), [481, 482]);
+    assert!(s.depots(70).is_empty(), "not installed");
+    s.callbacks();
+    s.install_dlc(1001);
+    s.install_dlc(1003);
+    s.install_dlc(1002);
+    assert_eq!(s.callbacks(), [(1005, 1001u32.to_le_bytes().to_vec())]);
+    s.proof_keys();
+    let keys: Vec<(i32, i32, u32)> = s
+        .callbacks()
+        .into_iter()
+        .map(|(id, d)| {
+            assert_eq!(d.len(), 252);
+            let at = |i: usize| u32::from_le_bytes(d[i..i + 4].try_into().unwrap());
+            (id, at(0) as i32, at(4))
+        })
+        .collect();
+    let want: Vec<(i32, i32, u32)> = [APP, 1001, 1002, 1003, 0]
+        .into_iter()
+        .map(|app| (1021, 2, app))
+        .collect();
+    assert_eq!(keys, want, "fail at once, end with 0");
+    assert_eq!(s.num_betas(), (3, 2, 1));
+    assert_eq!(
+        s.beta_info(0),
+        Some(("public".into(), 3, 70, String::new()))
+    );
+    assert_eq!(
+        s.beta_info(1),
+        Some(("experimental".into(), 26, 77, "Next".into()))
+    );
+    assert_eq!(s.beta_info(3), None);
+    assert!(s.set_beta(c"public"));
+    assert!(!s.set_beta(c"qa"), "private");
+    assert!(!s.set_beta(c"nightly"), "not listed");
+    assert_eq!(s.launch_line(), (24, JOIN_LINE.into()));
+    let file = std::env::temp_dir().join(format!("aw-lic-file-{id}"));
+    std::fs::write(&file, b"abc").unwrap();
+    let (details, failed) = s.file_details(&file);
+    assert!(!failed);
+    assert_eq!(details[..12], [1, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0]);
+    assert_eq!(details[12..14], [0xa9, 0x99]);
+    let _ = std::fs::remove_file(&file);
+    let (details, _) = s.file_details(&file);
+    assert_eq!(details[..4], [9, 0, 0, 0], "file not found");
+
     // Daemon dies mid-session.
     assert!(!s.subscribed_app(DIE));
     assert!(!s.subscribed(), "cache dropped with connection");
@@ -469,6 +685,14 @@ fn owned_not_owned_and_daemon_down() {
     assert_eq!(s.server_time(), 0);
     assert_eq!(s.country(), "");
     assert!(!s.overlay());
+    assert!(!s.family_shared());
+    assert_eq!(s.purchased(1001), 0);
+    assert!(s.depots(APP).is_empty());
+    assert_eq!(s.num_betas(), (0, 0, 0));
+    assert!(!s.set_beta(c"public"));
+    s.callbacks();
+    s.install_dlc(1001);
+    assert!(s.callbacks().is_empty(), "no daemon, no DLC");
 
     // Account owns nothing.
     unsafe { std::env::set_var(ipc::SOCKET_ENV, &stranger) };
@@ -480,6 +704,7 @@ fn owned_not_owned_and_daemon_down() {
     assert_eq!(s.ticket_data(APP, 512).0, 0);
     assert_eq!(s.steam_id(), SID);
     assert_eq!(s.app_owner(), 0, "not owned");
+    assert!(!s.family_shared());
     assert_eq!(s.encrypted(b"hi"), (15, false));
     assert_eq!(s.encrypted_ticket(), None);
 

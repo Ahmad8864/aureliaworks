@@ -402,3 +402,44 @@ fn orphan_and_late_replies_are_wiped() {
     assert!(route_response(&shared, &mut frame));
     assert_eq!(rx.recv().unwrap().open(), Ok(b"cert".to_vec()));
 }
+
+#[test]
+fn app_info_depots_are_optional() {
+    let mut body = 5u32.to_le_bytes().to_vec();
+    for text in [b"/g".as_slice(), b"de", b""] {
+        put_blob(&mut body, text);
+    }
+    assert!(
+        AppInfo::parse(&body).unwrap().depots.is_empty(),
+        "old daemon"
+    );
+    let mut with = body.clone();
+    with.extend_from_slice(&2u32.to_le_bytes());
+    with.extend_from_slice(&481u32.to_le_bytes());
+    with.extend_from_slice(&482u32.to_le_bytes());
+    assert_eq!(AppInfo::parse(&with).unwrap().depots, [481, 482]);
+    with.truncate(with.len() - 4);
+    assert_eq!(AppInfo::parse(&with), None, "cut short");
+}
+
+#[test]
+fn beta_list_parses() {
+    let mut body = 1u32.to_le_bytes().to_vec();
+    put_blob(&mut body, b"beta");
+    for v in [10u32, 12, 1_700_000_000] {
+        body.extend_from_slice(&v.to_le_bytes());
+    }
+    put_blob(&mut body, b"Next");
+    let list = Beta::parse_list(&body).unwrap();
+    assert_eq!(
+        list,
+        [Beta {
+            name: "beta".into(),
+            flags: 10,
+            build_id: 12,
+            time_updated: 1_700_000_000,
+            description: "Next".into(),
+        }]
+    );
+    assert_eq!(Beta::parse_list(&body[..body.len() - 1]), None);
+}

@@ -104,6 +104,11 @@ pub mod cmd {
     pub const HTTP_SEND: u8 = 140;
     pub const HTTP_READ: u8 = 141;
     pub const HTTP_CANCEL: u8 = 142;
+    /// Apps range is 150-159.
+    pub const PURCHASE_TIME: u8 = 150;
+    pub const BETAS: u8 = 151;
+    pub const SET_BETA: u8 = 152;
+    pub const SET_DLC: u8 = 153;
 }
 
 /// First byte of HTTP answers.
@@ -694,6 +699,8 @@ pub struct AppInfo {
     pub language: String,
     /// Beta branch; empty for public.
     pub beta: String,
+    /// Installed depots; older daemons none.
+    pub depots: Vec<u32>,
 }
 
 impl AppInfo {
@@ -706,7 +713,45 @@ impl AppInfo {
             language: text(f.blob()?),
             // Older daemons stop here.
             beta: f.blob().map(text).unwrap_or_default(),
+            depots: f.u32().map_or(Some(Vec::new()), |n| {
+                (0..n.min(1024)).map(|_| f.u32()).collect()
+            })?,
         })
+    }
+}
+
+/// One beta branch.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Beta {
+    pub name: String,
+    /// `EBetaBranchFlags` bits.
+    pub flags: u32,
+    pub build_id: u32,
+    pub time_updated: u32,
+    pub description: String,
+}
+
+/// `EBetaBranchFlags` bits used.
+pub mod beta_flag {
+    pub const PRIVATE: u32 = 4;
+}
+
+impl Beta {
+    pub fn parse_list(bytes: &[u8]) -> Option<Vec<Self>> {
+        let mut f = Fields::new(bytes);
+        let text = |b: &[u8]| String::from_utf8_lossy(b).into_owned();
+        let count = f.u32()?;
+        let mut out = Vec::new();
+        for _ in 0..count.min(1024) {
+            out.push(Self {
+                name: text(f.blob()?),
+                flags: f.u32()?,
+                build_id: f.u32()?,
+                time_updated: f.u32()?,
+                description: text(f.blob()?),
+            });
+        }
+        Some(out)
     }
 }
 
