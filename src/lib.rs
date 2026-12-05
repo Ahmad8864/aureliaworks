@@ -1,6 +1,7 @@
 //! Stand-in steamclient.so.
 
 mod apps;
+mod auth_sessions;
 mod auth_tickets;
 mod avatars;
 mod client;

@@ -1,6 +1,6 @@
 //! Routes daemon pushes to interfaces.
 
-use crate::{auth_tickets, invites, ipc, microtxn, networking};
+use crate::{auth_sessions, auth_tickets, invites, ipc, microtxn, networking};
 
 /// Drain pushes from the connection.
 pub fn pump() {
@@ -10,6 +10,7 @@ pub fn pump() {
         return;
     }
     auth_tickets::deliver(&pushes);
+    auth_sessions::deliver(&pushes);
     microtxn::deliver(&pushes);
     invites::deliver(&pushes);
     networking::deliver(&pushes);
