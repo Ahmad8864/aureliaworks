@@ -1,4 +1,5 @@
 //! Lobbies through the vtable.
+#![cfg(target_os = "linux")]
 
 mod common;
 

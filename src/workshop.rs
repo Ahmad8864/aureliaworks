@@ -12,6 +12,7 @@ use aureliaworks_abi::{HSteamPipe, HSteamUser, SteamApiCall};
 use crate::ipc::{self, Daemon, Error, UgcItem, UgcPage, UgcState, cmd, ugc_flag, ugc_update};
 use crate::licensing::eresult;
 use crate::log;
+use crate::pack::{Packed, by_os};
 use crate::state::state;
 
 /// `k_UGCQueryHandleInvalid`.
@@ -66,10 +67,12 @@ pub fn layout(version: &str) -> Option<Layout> {
         .strip_prefix("STEAMUGC_INTERFACE_VERSION")?
         .parse()
         .ok()?;
-    let (query_completed, details, item_installed) = match n {
-        4..=10 => (24, 9764, 12),
-        12..=18 => (280, 9764, 12),
-        20 | 21 => (280, 9772, 28),
+    let old = (by_os(9764, 9776), by_os(12, 16));
+    let new = (by_os(9772, 9784), by_os(28, 32));
+    let (query_completed, (details, item_installed)) = match n {
+        4..=10 => (24, old),
+        12..=18 => (280, old),
+        20 | 21 => (280, new),
         _ => return None,
     };
     Some(Layout {
@@ -77,35 +80,6 @@ pub fn layout(version: &str) -> Option<Layout> {
         details,
         item_installed,
     })
-}
-
-/// Field offsets of `SteamUGCDetails_t`.
-mod details_at {
-    pub const RESULT: usize = 8;
-    pub const FILE_TYPE: usize = 12;
-    pub const CREATOR_APP: usize = 16;
-    pub const CONSUMER_APP: usize = 20;
-    pub const TITLE: (usize, usize) = (24, 129);
-    pub const DESCRIPTION: (usize, usize) = (153, 8000);
-    pub const OWNER: usize = 8156;
-    pub const CREATED: usize = 8164;
-    pub const UPDATED: usize = 8168;
-    pub const VISIBILITY: usize = 8176;
-    pub const BANNED: usize = 8180;
-    pub const ACCEPTED: usize = 8181;
-    pub const TAGS_TRUNCATED: usize = 8182;
-    pub const TAGS: (usize, usize) = (8183, 1025);
-    pub const FILE: usize = 9208;
-    pub const PREVIEW_FILE: usize = 9216;
-    pub const FILE_NAME: (usize, usize) = (9224, 260);
-    pub const FILE_SIZE: usize = 9484;
-    pub const PREVIEW_SIZE: usize = 9488;
-    pub const URL: (usize, usize) = (9492, 256);
-    pub const VOTES_UP: usize = 9748;
-    pub const VOTES_DOWN: usize = 9752;
-    pub const SCORE: usize = 9756;
-    pub const CHILDREN: usize = 9760;
-    pub const TOTAL_SIZE: usize = 9764;
 }
 
 fn put(buf: &mut [u8], at: usize, bytes: &[u8]) {
@@ -124,36 +98,48 @@ fn put_text(buf: &mut [u8], (at, cap): (usize, usize), text: &str) -> bool {
 
 /// `SteamUGCDetails_t` bytes, `size` long.
 pub fn details_bytes(item: &UgcItem, size: usize) -> Vec<u8> {
-    use details_at::*;
-    let mut b = vec![0u8; size];
-    let clamp = |n: u64| i32::try_from(n).unwrap_or(i32::MAX).to_le_bytes();
-    put(&mut b, 0, &item.id.to_le_bytes());
-    put(&mut b, RESULT, &item.result.to_le_bytes());
-    put(&mut b, FILE_TYPE, &item.file_type.to_le_bytes());
-    put(&mut b, CREATOR_APP, &item.creator_app.to_le_bytes());
-    put(&mut b, CONSUMER_APP, &item.consumer_app.to_le_bytes());
-    put_text(&mut b, TITLE, &item.title);
-    put_text(&mut b, DESCRIPTION, &item.description);
-    put(&mut b, OWNER, &item.owner.to_le_bytes());
-    put(&mut b, CREATED, &item.created.to_le_bytes());
-    put(&mut b, UPDATED, &item.updated.to_le_bytes());
-    put(&mut b, VISIBILITY, &item.visibility.to_le_bytes());
-    put(&mut b, BANNED, &[u8::from(item.banned)]);
-    put(&mut b, ACCEPTED, &[u8::from(item.accepted)]);
-    let cut = put_text(&mut b, TAGS, &item.tags);
-    put(&mut b, TAGS_TRUNCATED, &[u8::from(cut)]);
-    put(&mut b, FILE, &item.file.to_le_bytes());
-    put(&mut b, PREVIEW_FILE, &item.preview_file.to_le_bytes());
-    put_text(&mut b, FILE_NAME, &item.file_name);
-    put(&mut b, FILE_SIZE, &clamp(item.file_size));
-    put(&mut b, PREVIEW_SIZE, &clamp(item.preview_size));
-    put_text(&mut b, URL, &item.url);
-    put(&mut b, VOTES_UP, &item.votes_up.to_le_bytes());
-    put(&mut b, VOTES_DOWN, &item.votes_down.to_le_bytes());
-    put(&mut b, SCORE, &item.score.to_bits().to_le_bytes());
-    put(&mut b, CHILDREN, &item.children.to_le_bytes());
-    put(&mut b, TOTAL_SIZE, &item.file_size.to_le_bytes());
+    let clamp = |n: u64| i32::try_from(n).unwrap_or(i32::MAX);
+    let tags = text(&item.tags, TAGS_LEN);
+    let mut b = Packed::new()
+        .u64(item.id)
+        .i32(item.result)
+        .u32(item.file_type)
+        .u32(item.creator_app)
+        .u32(item.consumer_app)
+        .bytes(text(&item.title, 129), 129)
+        .bytes(text(&item.description, 8000), 8000)
+        .u64(item.owner)
+        .u32(item.created)
+        .u32(item.updated)
+        .u32(0)
+        .u32(item.visibility)
+        .bool(item.banned)
+        .bool(item.accepted)
+        .bool(tags.len() < item.tags.len())
+        .bytes(tags, TAGS_LEN)
+        .u64(item.file)
+        .u64(item.preview_file)
+        .bytes(text(&item.file_name, 260), 260)
+        .i32(clamp(item.file_size))
+        .i32(clamp(item.preview_size))
+        .bytes(text(&item.url, 256), 256)
+        .u32(item.votes_up)
+        .u32(item.votes_down)
+        .u32(item.score.to_bits())
+        .u32(item.children)
+        .u64(item.file_size)
+        .finish();
+    b.resize(size, 0);
     b
+}
+
+/// `k_cchTagListMax`.
+const TAGS_LEN: usize = 1025;
+
+/// Text cut to leave a NUL.
+fn text(text: &str, cap: usize) -> &[u8] {
+    let bytes = text.as_bytes();
+    &bytes[..bytes.len().min(cap - 1)]
 }
 
 /// `SteamUGCQueryCompleted_t`, `size` long.
@@ -179,24 +165,18 @@ pub fn query_completed_bytes(
 
 /// Subscribe or unsubscribe result.
 pub fn subscribe_result_bytes(result: i32, id: u64) -> Vec<u8> {
-    let mut b = result.to_le_bytes().to_vec();
-    b.extend_from_slice(&id.to_le_bytes());
-    b
+    Packed::new().i32(result).u64(id).finish()
 }
 
 /// `DownloadItemResult_t`.
 pub fn download_result_bytes(app_id: u32, id: u64, result: i32) -> Vec<u8> {
-    let mut b = app_id.to_le_bytes().to_vec();
-    b.extend_from_slice(&id.to_le_bytes());
-    b.extend_from_slice(&result.to_le_bytes());
-    b
+    Packed::new().u32(app_id).u64(id).i32(result).finish()
 }
 
 /// `ItemInstalled_t`, `size` long.
 pub fn item_installed_bytes(app_id: u32, id: u64, size: usize) -> Vec<u8> {
-    let mut b = vec![0u8; size];
-    put(&mut b, 0, &app_id.to_le_bytes());
-    put(&mut b, 4, &id.to_le_bytes());
+    let mut b = Packed::new().u32(app_id).u64(id).u64(0).u64(0).finish();
+    b.resize(size, 0);
     b
 }
 
@@ -490,21 +470,13 @@ pub fn downloaded(app_id: u32, id: u64, result: i32) {
 }
 
 /// `CreateItemResult_t` bytes.
-pub fn create_item_bytes(result: i32, id: u64, needs_legal: bool) -> [u8; 16] {
-    let mut b = [0u8; 16];
-    put(&mut b, 0, &result.to_le_bytes());
-    put(&mut b, 4, &id.to_le_bytes());
-    b[12] = u8::from(needs_legal);
-    b
+pub fn create_item_bytes(result: i32, id: u64, needs_legal: bool) -> Vec<u8> {
+    Packed::new().i32(result).u64(id).bool(needs_legal).finish()
 }
 
 /// `SubmitItemUpdateResult_t` bytes.
-pub fn submit_bytes(result: i32, needs_legal: bool, id: u64) -> [u8; 16] {
-    let mut b = [0u8; 16];
-    put(&mut b, 0, &result.to_le_bytes());
-    b[4] = u8::from(needs_legal);
-    put(&mut b, 8, &id.to_le_bytes());
-    b
+pub fn submit_bytes(result: i32, needs_legal: bool, id: u64) -> Vec<u8> {
+    Packed::new().i32(result).bool(needs_legal).u64(id).finish()
 }
 
 /// Creates an item through the daemon.

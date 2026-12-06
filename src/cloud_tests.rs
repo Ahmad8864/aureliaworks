@@ -111,6 +111,7 @@ fn no_daemon_no_store() {
 }
 
 #[test]
+#[cfg(unix)]
 fn symlinks_are_never_followed() {
     use std::os::unix::fs::symlink;
     let s = store(true);
@@ -143,6 +144,7 @@ fn symlinks_are_never_followed() {
 }
 
 #[test]
+#[cfg(unix)]
 fn planted_temp_link_is_not_written_through() {
     use std::os::unix::fs::symlink;
     let s = store(true);

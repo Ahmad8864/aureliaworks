@@ -10,6 +10,7 @@ use std::sync::{LazyLock, Mutex, MutexGuard};
 use aureliaworks_abi::{API_CALL_INVALID, HSteamPipe, HSteamUser, SteamApiCall};
 
 use crate::ipc::{self, Fields, put_blob};
+use crate::pack::Packed;
 use crate::state::state;
 use crate::{licensing, log};
 
@@ -179,21 +180,17 @@ fn post(id: i32, data: &[u8]) {
     state().post_callback(PIPE.load(Ordering::SeqCst), id, data);
 }
 
-pub fn data_update(lobby: u64, member: u64, success: bool) -> [u8; 20] {
-    let mut out = [0u8; 20];
-    out[..8].copy_from_slice(&lobby.to_le_bytes());
-    out[8..16].copy_from_slice(&member.to_le_bytes());
-    out[16] = u8::from(success);
-    out
+pub fn data_update(lobby: u64, member: u64, success: bool) -> Vec<u8> {
+    Packed::new().u64(lobby).u64(member).bool(success).finish()
 }
 
-pub fn chat_update(lobby: u64, user: u64, change: u32) -> [u8; 28] {
-    let mut out = [0u8; 28];
-    out[..8].copy_from_slice(&lobby.to_le_bytes());
-    out[8..16].copy_from_slice(&user.to_le_bytes());
-    out[16..24].copy_from_slice(&user.to_le_bytes());
-    out[24..].copy_from_slice(&change.to_le_bytes());
-    out
+pub fn chat_update(lobby: u64, user: u64, change: u32) -> Vec<u8> {
+    Packed::new()
+        .u64(lobby)
+        .u64(user)
+        .u64(user)
+        .u32(change)
+        .finish()
 }
 
 pub fn chat_msg(lobby: u64, user: u64, chat_id: u32) -> [u8; 24] {
@@ -205,18 +202,17 @@ pub fn chat_msg(lobby: u64, user: u64, chat_id: u32) -> [u8; 24] {
     out
 }
 
-pub fn lobby_enter(lobby: u64, response: i32) -> [u8; 20] {
-    let mut out = [0u8; 20];
-    out[..8].copy_from_slice(&lobby.to_le_bytes());
-    out[16..].copy_from_slice(&response.to_le_bytes());
-    out
+pub fn lobby_enter(lobby: u64, response: i32) -> Vec<u8> {
+    Packed::new()
+        .u64(lobby)
+        .u32(0)
+        .bool(false)
+        .i32(response)
+        .finish()
 }
 
-pub fn lobby_created(eresult: i32, lobby: u64) -> [u8; 12] {
-    let mut out = [0u8; 12];
-    out[..4].copy_from_slice(&eresult.to_le_bytes());
-    out[4..].copy_from_slice(&lobby.to_le_bytes());
-    out
+pub fn lobby_created(eresult: i32, lobby: u64) -> Vec<u8> {
+    Packed::new().i32(eresult).u64(lobby).finish()
 }
 
 /// Daemon push into state and callbacks.

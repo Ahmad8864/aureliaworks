@@ -6,20 +6,26 @@
 use std::collections::{HashMap, VecDeque};
 use std::fmt;
 use std::io::{Read, Write};
-use std::os::unix::fs::{FileTypeExt, MetadataExt};
-use std::os::unix::net::UnixStream;
-use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, mpsc};
 use std::time::Duration;
 
 use aureliaworks_abi::{API_CALL_INVALID, HSteamPipe, HSteamUser, SteamApiCall};
 
+use crate::host_path::host_path;
 use crate::log;
 use crate::state::state;
 
 /// Env var naming the daemon socket.
 pub const SOCKET_ENV: &str = "AURELIA_DAEMON_SOCKET";
+
+#[cfg(unix)]
+#[path = "ipc_unix.rs"]
+mod transport;
+#[cfg(windows)]
+#[path = "ipc_windows.rs"]
+mod transport;
+pub use transport::*;
 
 /// Must match the daemon.
 pub const PROTOCOL_VERSION: u32 = 1;
@@ -573,7 +579,7 @@ impl UgcState {
             flags: f.u8()?,
             size: f.u64()?,
             timestamp: f.u32()?,
-            folder: String::from_utf8_lossy(f.blob()?).into_owned(),
+            folder: host_path(&String::from_utf8_lossy(f.blob()?)),
             downloaded: f.u64()?,
             total: f.u64()?,
         })
@@ -709,7 +715,7 @@ impl AppInfo {
         let text = |b: &[u8]| String::from_utf8_lossy(b).into_owned();
         Some(Self {
             build_id: f.u32()?,
-            install_dir: text(f.blob()?),
+            install_dir: host_path(&text(f.blob()?)),
             language: text(f.blob()?),
             // Older daemons stop here.
             beta: f.blob().map(text).unwrap_or_default(),
@@ -1115,7 +1121,7 @@ fn route_response(shared: &Shared, payload: &mut [u8]) -> bool {
     }
 }
 
-fn read_loop(mut stream: UnixStream, shared: Arc<Shared>) {
+fn read_loop(mut stream: Stream, shared: Arc<Shared>) {
     while let Ok((kind, mut payload)) = read_frame(&mut stream) {
         match kind {
             frame::RESPONSE => {
@@ -1156,34 +1162,23 @@ fn read_loop(mut stream: UnixStream, shared: Arc<Shared>) {
 
 /// One live daemon connection.
 pub struct Daemon {
-    writer: Mutex<UnixStream>,
+    writer: Mutex<Stream>,
     shared: Arc<Shared>,
     next_id: AtomicU32,
     app_id: u32,
     steam_id: u64,
 }
 
-/// Our effective uid.
-fn own_uid() -> Option<u32> {
-    std::fs::metadata("/proc/self").ok().map(|m| m.uid())
-}
-
 impl Daemon {
-    /// Connects and says hello.
-    pub fn connect(path: &Path, app_id: u32) -> Result<Arc<Self>, Error> {
-        let unreachable =
-            |e: &dyn fmt::Display| Error::Unreachable(format!("{}: {e}", path.display()));
-        let meta = std::fs::symlink_metadata(path).map_err(|e| unreachable(&e))?;
-        if !meta.file_type().is_socket() || Some(meta.uid()) != own_uid() {
-            return Err(unreachable(&"not our socket"));
-        }
-        let mut stream = UnixStream::connect(path).map_err(|e| unreachable(&e))?;
+    /// Hello, welcome, reader thread.
+    fn handshake(mut stream: Stream, label: &str, app_id: u32) -> Result<Arc<Self>, Error> {
+        let unreachable = |e: &dyn fmt::Display| Error::Unreachable(format!("{label}: {e}"));
         let hello = hello_payload(app_id, std::process::id());
         write_frame(&mut stream, frame::HELLO, &hello).map_err(|e| unreachable(&e))?;
         stream
             .set_read_timeout(Some(WELCOME_TIMEOUT))
             .map_err(|e| unreachable(&e))?;
-        let (kind, payload) = read_frame(&mut stream).map_err(|_| Error::Timeout)?;
+        let (kind, payload) = read_frame(&mut stream).map_err(|e| welcome_error(&e))?;
         if kind != frame::WELCOME {
             return Err(Error::Malformed);
         }
@@ -1308,18 +1303,14 @@ impl Daemon {
     }
 }
 
-/// Socket path the daemon listens on.
-pub fn socket_path() -> PathBuf {
-    if let Some(path) = std::env::var_os(SOCKET_ENV).filter(|v| !v.is_empty()) {
-        return PathBuf::from(path);
-    }
-    let uid = own_uid().unwrap_or(0);
-    let name = format!("aurelia-{uid}.sock");
-    match std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from) {
-        Some(dir) if dir.is_absolute() => dir.join(name),
-        _ => std::env::temp_dir()
-            .join(format!("aurelia-{uid}"))
-            .join(name),
+/// Why the welcome never came.
+fn welcome_error(e: &std::io::Error) -> Error {
+    match e.kind() {
+        // Closed unanswered: token refused.
+        std::io::ErrorKind::UnexpectedEof => {
+            Error::Refused("daemon closed the connection before its welcome".into())
+        }
+        _ => Error::Timeout,
     }
 }
 
@@ -1345,7 +1336,7 @@ pub fn ensure_connected() -> Result<Arc<Daemon>, Error> {
     }
     *slot = None;
     let app_id = app_id_from_env().ok_or_else(|| Error::Refused("no SteamAppId".into()))?;
-    let daemon = Daemon::connect(&socket_path(), app_id)?;
+    let daemon = connect_default(app_id)?;
     log::line(&format!("connected to daemon for app {app_id}"));
     *slot = Some(Arc::clone(&daemon));
     Ok(daemon)
@@ -1445,6 +1436,6 @@ pub fn cancel_auth_ticket(pipe: HSteamPipe, user: HSteamUser, handle: u32) -> bo
         .is_ok_and(|body| body.first() == Some(&1))
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 #[path = "ipc_tests.rs"]
 mod tests;

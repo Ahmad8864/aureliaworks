@@ -1,4 +1,5 @@
 //! Global stats, rarity, icons, leaderboards.
+#![cfg(target_os = "linux")]
 
 mod common;
 

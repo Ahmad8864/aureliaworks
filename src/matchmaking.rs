@@ -292,12 +292,14 @@ pub fn method(name: &str) -> Option<Slot> {
         "AddRequestLobbyListFilterSlotsAvailable" => slots_filter as Slot,
         "AddRequestLobbyListDistanceFilter" => distance_filter as Slot,
         "AddRequestLobbyListResultCountFilter" => result_count as Slot,
-        "GetLobbyByIndex" => lobby_by_index as Slot,
+        "GetLobbyByIndex" => sret_slot!(lobby_by_index, SteamIdRet, index: c_int),
         "CreateLobby" => create as Slot,
         "JoinLobby" => join as Slot,
         "LeaveLobby" => leave as Slot,
         "GetNumLobbyMembers" => member_count as Slot,
-        "GetLobbyMemberByIndex" => member_by_index as Slot,
+        "GetLobbyMemberByIndex" => {
+            sret_slot!(member_by_index, SteamIdRet, lobby: u64, index: c_int)
+        }
         "GetLobbyData" => get_data as Slot,
         "SetLobbyData" => set_data as Slot,
         "GetLobbyDataCount" => data_count as Slot,
@@ -311,7 +313,7 @@ pub fn method(name: &str) -> Option<Slot> {
         "SetLobbyMemberLimit" => set_member_limit as Slot,
         "GetLobbyMemberLimit" => member_limit as Slot,
         "SetLobbyType" => set_type as Slot,
-        "GetLobbyOwner" => owner as Slot,
+        "GetLobbyOwner" => sret_slot!(owner, SteamIdRet, lobby: u64),
         "InviteUserToLobby" => crate::invites::lobby_slot(),
         _ => return None,
     };
@@ -360,7 +362,7 @@ mod tests {
         assert_eq!(state().call_completed(pipe, call), Some(true));
         let mut out = [0u8; 12];
         state().fetch_result(pipe, call, &mut out, lobbies::cb::CREATED);
-        assert_eq!(out, lobbies::lobby_created(2, 0));
+        assert_eq!(out[..], lobbies::lobby_created(2, 0)[..]);
         let join = lobbies::join(pipe, 1, 77);
         assert_eq!(state().call_completed(pipe, join), Some(true));
         state().release_pipe(pipe);

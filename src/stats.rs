@@ -11,6 +11,7 @@ use aureliaworks_abi::{HSteamPipe, HSteamUser, SteamApiCall};
 use crate::ipc::{self, AchievementEntry, Daemon, Error, StatsSnapshot, StoreReply, cmd};
 use crate::licensing::eresult;
 use crate::log;
+use crate::pack::Packed;
 use crate::state::state;
 
 /// Stat type codes.
@@ -30,37 +31,36 @@ pub mod callback {
 /// `k_cchStatNameMax`.
 const NAME_MAX: usize = 128;
 
-/// `UserStatsReceived_t`, 4-byte packed.
+/// `UserStatsReceived_t` bytes.
 pub fn received_bytes(game: u64, result: i32, steam_id: u64) -> Vec<u8> {
-    let mut out = game.to_le_bytes().to_vec();
-    out.extend_from_slice(&result.to_le_bytes());
-    out.extend_from_slice(&steam_id.to_le_bytes());
-    out
+    Packed::new()
+        .u64(game)
+        .i32(result)
+        .steam_id(steam_id)
+        .finish()
 }
 
 /// `UserStatsStored_t`.
 pub fn stored_bytes(game: u64, result: i32) -> Vec<u8> {
-    let mut out = game.to_le_bytes().to_vec();
-    out.extend_from_slice(&result.to_le_bytes());
-    out
+    Packed::new().u64(game).i32(result).finish()
 }
 
-/// `UserAchievementStored_t`, 148 bytes.
+/// `UserAchievementStored_t` bytes.
 pub fn achievement_stored_bytes(game: u64, name: &str) -> Vec<u8> {
-    let mut out = vec![0u8; 148];
-    out[..8].copy_from_slice(&game.to_le_bytes());
-    let name = name.as_bytes();
-    let n = name.len().min(NAME_MAX - 1);
-    out[9..9 + n].copy_from_slice(&name[..n]);
-    out
+    progress_bytes(game, name, 0, 0)
 }
 
 /// Stored callback with progress.
 pub fn progress_bytes(game: u64, name: &str, current: u32, max: u32) -> Vec<u8> {
-    let mut out = achievement_stored_bytes(game, name);
-    out[140..144].copy_from_slice(&current.to_le_bytes());
-    out[144..148].copy_from_slice(&max.to_le_bytes());
-    out
+    let name = name.as_bytes();
+    let name = &name[..name.len().min(NAME_MAX - 1)];
+    Packed::new()
+        .u64(game)
+        .bool(false)
+        .bytes(name, NAME_MAX)
+        .u32(current)
+        .u32(max)
+        .finish()
 }
 
 /// Our own stats with local edits.

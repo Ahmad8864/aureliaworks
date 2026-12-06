@@ -1,4 +1,5 @@
 //! Workshop through the .so.
+#![cfg(target_os = "linux")]
 
 mod common;
 

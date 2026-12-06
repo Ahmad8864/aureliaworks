@@ -10,12 +10,12 @@ use crate::state::state;
 pub const AUTHORIZATION_RESPONSE: i32 = 152;
 
 /// `MicroTxnAuthorizationResponse_t` bytes.
-pub fn authorization_response(app_id: u32, order_id: u64, authorized: bool) -> [u8; 16] {
-    let mut out = [0u8; 16];
-    out[..4].copy_from_slice(&app_id.to_le_bytes());
-    out[4..12].copy_from_slice(&order_id.to_le_bytes());
-    out[12] = u8::from(authorized);
-    out
+pub fn authorization_response(app_id: u32, order_id: u64, authorized: bool) -> Vec<u8> {
+    crate::pack::Packed::new()
+        .u32(app_id)
+        .u64(order_id)
+        .bool(authorized)
+        .finish()
 }
 
 /// Log prompts; queue decisions.

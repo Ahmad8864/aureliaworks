@@ -1,4 +1,5 @@
 //! Modern `SteamAPI_Init` interface fetches.
+#![cfg(target_os = "linux")]
 
 mod common;
 

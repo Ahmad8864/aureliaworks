@@ -129,6 +129,15 @@ const NON_INT_RETURNS: &[(&str, &str, Ret)] = &[
     ("SteamFriends", "GetChatMemberByIndex", Ret::SteamId),
 ];
 
+/// `CSteamID` returns MSVC sends via pointer.
+///
+/// SysV x86_64 returns these in `rax`.
+pub const WIN_STEAM_ID_RETURNS: &[(&str, &str)] = &[
+    ("SteamGameServer", "GetSteamID"),
+    ("SteamGameServer", "CreateUnauthenticatedUserConnection"),
+    ("SteamRemotePlay", "GetSessionSteamID"),
+];
+
 /// Return class of a method.
 pub fn return_kind(version: &str, method: &str) -> Ret {
     if let Some((_, _, ret)) = NON_INT_RETURNS
@@ -137,6 +146,12 @@ pub fn return_kind(version: &str, method: &str) -> Ret {
     {
         return *ret;
     }
+    let win_steam_id = WIN_STEAM_ID_RETURNS
+        .iter()
+        .any(|(family, name)| *name == method && version.starts_with(family));
+    if cfg!(windows) && win_steam_id {
+        return Ret::SteamId;
+    }
     let strings = STRING_RETURNS
         .iter()
         .find(|(f, _)| *f == family(version))
@@ -144,8 +159,9 @@ pub fn return_kind(version: &str, method: &str) -> Ret {
     if strings { Ret::Str } else { Ret::Int }
 }
 
-/// `CallbackMsg_t`, 4-byte packed on Linux.
-#[repr(C, packed(4))]
+/// `CallbackMsg_t`; pack 4 Linux, 8 Windows.
+#[cfg_attr(not(windows), repr(C, packed(4)))]
+#[cfg_attr(windows, repr(C))]
 #[derive(Clone, Copy, Debug)]
 pub struct CallbackMsg {
     pub user: HSteamUser,
@@ -5741,7 +5757,15 @@ mod tests {
     }
 
     #[test]
-    #[cfg(target_pointer_width = "64")]
+    #[cfg(all(target_pointer_width = "64", windows))]
+    fn callback_msg_matches_windows_layout() {
+        assert_eq!(size_of::<CallbackMsg>(), 24);
+        assert_eq!(offset_of!(CallbackMsg, param), 8);
+        assert_eq!(offset_of!(CallbackMsg, param_size), 16);
+    }
+
+    #[test]
+    #[cfg(all(target_pointer_width = "64", not(windows)))]
     fn callback_msg_matches_linux_layout() {
         assert_eq!(size_of::<CallbackMsg>(), 20);
         assert_eq!(offset_of!(CallbackMsg, user), 0);
@@ -5780,6 +5804,13 @@ mod tests {
                     }
                     "GetLobbyByIndex" | "GetLobbyMemberByIndex" | "GetLobbyOwner"
                         if version.starts_with("SteamMatchMaking") =>
+                    {
+                        Ret::SteamId
+                    }
+                    _ if cfg!(windows)
+                        && WIN_STEAM_ID_RETURNS
+                            .iter()
+                            .any(|(f, n)| n == name && version.starts_with(f)) =>
                     {
                         Ret::SteamId
                     }

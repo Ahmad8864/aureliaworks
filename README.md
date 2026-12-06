@@ -4,7 +4,7 @@ A stand-in for Valve's `steamclient.so`. Games load it through their own `steam_
 
 It is not an emulator. It never reports a game as owned without Steam's answer, and when the daemon is unreachable license checks fail.
 
-Built as `libsteamclient.so`; Aurelia places it at `~/.steam/sdk64/steamclient.so` inside a private mount namespace per launch.
+Built as `libsteamclient.so`; Aurelia places it at `~/.steam/sdk64/steamclient.so` inside a private mount namespace per launch. For games run under plain Wine (and Wine on macOS) it also builds as a Windows DLL; see [Windows DLL](#windows-dll-plain-wine).
 
 ## Logging
 
@@ -24,6 +24,8 @@ Set `AURELIAWORKS_LOG=/path/to/file` to append the log to a file (the old name `
 ## Daemon IPC
 
 `ConnectToGlobalUser` connects to the Aurelia daemon socket (`AURELIA_DAEMON_SOCKET`, else `$XDG_RUNTIME_DIR/aurelia-<uid>.sock`) and sends a hello with the app ID (`SteamAppId`, `SteamGameId` or `steam_appid.txt`) and pid. The daemon reports the game as playing and answers with the account's SteamID. If the daemon is unreachable, logged out or refuses the launch (another client is playing), `ConnectToGlobalUser` returns 0 and no interface is handed out. Releasing the last pipe hangs up, which clears the playing state.
+
+The Windows DLL connects over loopback TCP instead (`AURELIAWORKS_DAEMON_TCP`), sending the launch token (`AURELIAWORKS_TOKEN`) as a `0x24` frame before the hello on every connect; a close before the welcome means the token was refused. The per-OS parts are `src/ipc_unix.rs` and `src/ipc_windows.rs`.
 
 Requests carry the app ID, pipe and user; replies and pushed messages (auth ticket verdicts) come back on the same connection. A lost connection fails every pending and later request; nothing is answered locally. The wire format is described in `src/ipc.rs` and matches Aurelia's `src/daemon/steamworks.rs`.
 
@@ -178,6 +180,30 @@ i386 rules the library follows:
 - The library assumes callers keep the stack 16-byte aligned at calls, as the current i386 psABI requires.
 
 Aurelia's launcher has to place this file at `sdk32` the same way it places the 64-bit one at `sdk64`.
+
+## Windows DLL (plain Wine)
+
+```
+cargo build --release --target x86_64-pc-windows-gnu
+```
+
+This needs the `x86_64-pc-windows-gnu` Rust target and the mingw-w64 toolchain (`x86_64-w64-mingw32-gcc`). It writes two files to `target/x86_64-pc-windows-gnu/release/`:
+
+- `steamclient.dll`. Cargo can't rename a cdylib per target. `aurelia config aureliaworks --path <checkout>` finds the file and installs it as `win64/steamclient64.dll`, using the PE machine field to tell it's x86_64. For a hand test, copy it to `steamclient64.dll`.
+- `aureliaworks-host.exe`. This helper keeps `HKCU\Software\Valve\Steam\ActiveProcess\pid` pointing at a live process while the game runs, so `SteamAPI_IsSteamRunning` passes.
+
+Differences from the `.so`:
+
+- **Daemon connection.** It uses TCP with a token, as described above.
+- **Paths.** Daemon paths (the Cloud folder, install and Workshop folders) are rewritten to `Z:\` paths.
+- **Calling convention.** Methods use the Microsoft x64 convention. A method that returns a struct takes a hidden result pointer, and the DLL handles that (`src/sret.rs`).
+- **Callback layout.** Callback structs use Valve's Windows 8-byte packing (`src/pack.rs`).
+- **Networking.** It is built without GameNetworkingSockets, so the networking interfaces are stubs.
+- **32-bit.** There is no 32-bit DLL yet.
+
+`tests/wine_dll.rs` loads the DLL and runs the host under Wine. It uses a throwaway prefix in `~/.cache/aureliaworks-wine-e2e` and a fake TCP daemon. It skips when `wine` or `x86_64-w64-mingw32-gcc` is missing.
+
+Details, the launch contract with Aurelia, and what is verified versus inferred are in `docs/windows-dll.md`.
 
 ## Building for the Steam Runtime
 

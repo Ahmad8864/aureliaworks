@@ -351,7 +351,6 @@ extern "C" fn installed_depots_005(this: *mut Iface, out: *mut u32, max: u32) ->
 
 /// `FileDetailsResult_t` for `path`.
 pub fn file_details(path: &std::path::Path) -> Vec<u8> {
-    let mut out = vec![0u8; 36];
     let hashed = std::fs::File::open(path).and_then(|mut file| {
         if !file.metadata()?.is_file() {
             return Err(std::io::ErrorKind::NotFound.into());
@@ -369,16 +368,16 @@ pub fn file_details(path: &std::path::Path) -> Vec<u8> {
         }
         Ok((size, sha.digest().bytes()))
     });
-    let result = match hashed {
-        Ok((size, digest)) => {
-            out[4..12].copy_from_slice(&size.to_le_bytes());
-            out[12..32].copy_from_slice(&digest);
-            eresult::OK
-        }
-        Err(_) => ERESULT_FILE_NOT_FOUND,
+    let (result, size, digest) = match hashed {
+        Ok((size, digest)) => (eresult::OK, size, digest),
+        Err(_) => (ERESULT_FILE_NOT_FOUND, 0, [0; 20]),
     };
-    out[..4].copy_from_slice(&result.to_le_bytes());
-    out
+    crate::pack::Packed::new()
+        .i32(result)
+        .u64(size)
+        .bytes(&digest, 20)
+        .u32(0)
+        .finish()
 }
 
 /// Hashes the local file off-thread.
@@ -594,7 +593,7 @@ pub fn method(version: &str, name: &str) -> Option<Slot> {
         "BIsAppInstalled" => is_app_installed as Slot,
         "GetAppBuildId" => app_build_id as Slot,
         "GetCurrentBetaName" => current_beta_name as Slot,
-        "GetAppOwner" => app_owner as Slot,
+        "GetAppOwner" => sret_slot!(app_owner, SteamIdRet),
         "BIsSubscribedFromFamilySharing" => subscribed_from_family_sharing as Slot,
         "BIsLowViolence" | "BIsCybercafe" | "BIsVACBanned" | "BIsSubscribedFromFreeWeekend" => {
             unknown_false as Slot

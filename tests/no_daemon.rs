@@ -1,4 +1,5 @@
 //! Without a daemon, no users.
+#![cfg(target_os = "linux")]
 
 mod common;
 

@@ -1,4 +1,5 @@
 //! Self-contained library: deps, exports, loading.
+#![cfg(target_os = "linux")]
 #![cfg(all(feature = "networking", target_arch = "x86_64"))]
 
 mod common;

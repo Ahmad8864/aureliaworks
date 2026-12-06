@@ -1,4 +1,5 @@
 //! Invites and join requests end-to-end.
+#![cfg(target_os = "linux")]
 
 mod common;
 

@@ -1,4 +1,5 @@
 //! Cloud files through the vtable.
+#![cfg(target_os = "linux")]
 
 mod common;
 
