@@ -90,7 +90,7 @@ extern "C" fn get_encrypted_app_ticket(
 /// Implemented user slot by name.
 pub fn method(name: &str) -> Option<Slot> {
     let slot = match name {
-        "GetSteamID" => get_steam_id as Slot,
+        "GetSteamID" => sret_slot!(get_steam_id, SteamIdRet),
         "BLoggedOn" => logged_on as Slot,
         "RequestEncryptedAppTicket" => request_encrypted_app_ticket as Slot,
         "GetEncryptedAppTicket" => get_encrypted_app_ticket as Slot,

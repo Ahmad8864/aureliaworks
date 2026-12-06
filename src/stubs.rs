@@ -18,7 +18,10 @@ pub struct SteamIdRet(pub [u8; 8]);
 #[cfg(not(target_arch = "x86"))]
 type IntFn = extern "C" fn(*const Iface) -> u64;
 type FloatFn = extern "C" fn(*const Iface) -> f64;
+#[cfg(not(windows))]
 type SteamIdFn = extern "C" fn(*const Iface) -> SteamIdRet;
+#[cfg(windows)]
+type SteamIdFn = extern "C" fn(*const Iface, *mut SteamIdRet) -> *mut SteamIdRet;
 type StrFn = extern "C" fn(*const Iface) -> *const c_char;
 
 #[cfg(not(target_arch = "x86"))]
@@ -38,11 +41,28 @@ extern "C" fn float_stub<const N: usize>(this: *const Iface) -> f64 {
 }
 
 /// Zeroes the caller's `CSteamID`.
+#[cfg(not(windows))]
 extern "C" fn steam_id_stub<const N: usize>(this: *const Iface) -> SteamIdRet {
     guard("stub", SteamIdRet::default(), || {
         iface::report_stub(this, N, "returns an invalid CSteamID");
         SteamIdRet::default()
     })
+}
+
+/// Zeroes the caller's buffer.
+#[cfg(windows)]
+extern "C" fn steam_id_stub<const N: usize>(
+    this: *const Iface,
+    ret: *mut SteamIdRet,
+) -> *mut SteamIdRet {
+    guard("stub", (), || {
+        iface::report_stub(this, N, "returns an invalid CSteamID");
+    });
+    if !ret.is_null() {
+        // SAFETY: caller's return buffer.
+        unsafe { ret.write_unaligned(SteamIdRet::default()) };
+    }
+    ret
 }
 
 /// Empty string, never NULL.
@@ -342,7 +362,13 @@ mod tests {
         let float: FloatFn = unsafe { std::mem::transmute(slot(9, Ret::Float)) };
         let id: SteamIdFn = unsafe { std::mem::transmute(slot(2, Ret::SteamId)) };
         assert_eq!(float(obj), 0.0);
+        #[cfg(not(windows))]
         assert_eq!(id(obj), SteamIdRet::default());
+        #[cfg(windows)]
+        {
+            let mut ret = SteamIdRet([7; 8]);
+            assert_eq!(unsafe { *id(obj, &mut ret) }, SteamIdRet::default());
+        }
         let text: StrFn = unsafe { std::mem::transmute(slot(5, Ret::Str)) };
         let ptr = text(obj);
         assert!(!ptr.is_null());

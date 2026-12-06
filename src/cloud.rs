@@ -30,7 +30,7 @@ impl CloudInfo {
         let mut f = Fields::new(body);
         let flags = f.u8()?;
         let dir = String::from_utf8(f.blob()?.to_vec()).ok()?;
-        let dir = PathBuf::from(dir);
+        let dir = PathBuf::from(crate::host_path::host_path(&dir));
         dir.is_absolute().then_some(Self {
             enabled: flags & cloud_flag::ENABLED != 0,
             writable: flags & cloud_flag::WRITABLE != 0,
@@ -174,11 +174,23 @@ fn collect(root: &Path, dir: &Path, out: &mut Vec<(String, u64)>) {
 }
 
 /// Opens without following a final symlink.
+#[cfg(unix)]
 fn open_no_follow(path: &Path) -> std::io::Result<std::fs::File> {
     use std::os::unix::fs::OpenOptionsExt;
     std::fs::OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NOFOLLOW)
+        .open(path)
+}
+
+/// Opens links, never their targets.
+#[cfg(windows)]
+fn open_no_follow(path: &Path) -> std::io::Result<std::fs::File> {
+    use std::os::windows::fs::OpenOptionsExt;
+    // FILE_FLAG_OPEN_REPARSE_POINT.
+    std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(0x0020_0000)
         .open(path)
 }
 

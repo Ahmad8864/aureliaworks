@@ -1,4 +1,5 @@
 //! Loads the built .so like lsteamclient.
+#![cfg(target_os = "linux")]
 
 mod common;
 

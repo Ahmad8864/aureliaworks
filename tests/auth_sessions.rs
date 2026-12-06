@@ -1,4 +1,5 @@
 //! Peer auth sessions, loaded library.
+#![cfg(target_os = "linux")]
 
 mod common;
 

@@ -10,6 +10,7 @@ use aureliaworks_abi::{HSteamPipe, HSteamUser, SteamApiCall};
 use crate::global_stats::failure;
 use crate::ipc::{self, Daemon, Fields, cmd};
 use crate::licensing::eresult;
+use crate::pack::Packed;
 
 /// Callback IDs.
 pub mod callback {
@@ -115,48 +116,38 @@ pub fn parse_upload(bytes: &[u8]) -> Option<Uploaded> {
     f.rest().is_empty().then_some(up)
 }
 
-/// `LeaderboardFindResult_t`, 12 bytes.
+/// `LeaderboardFindResult_t` bytes.
 pub fn find_bytes(board: u64, found: bool) -> Vec<u8> {
-    let mut out = vec![0u8; 12];
-    out[..8].copy_from_slice(&board.to_le_bytes());
-    out[8] = u8::from(found);
-    out
+    Packed::new().u64(board).bool(found).finish()
 }
 
-/// `LeaderboardScoresDownloaded_t`, 20 bytes.
+/// `LeaderboardScoresDownloaded_t` bytes.
 pub fn downloaded_bytes(board: u64, entries: u64, count: i32) -> Vec<u8> {
-    let mut out = board.to_le_bytes().to_vec();
-    out.extend_from_slice(&entries.to_le_bytes());
-    out.extend_from_slice(&count.to_le_bytes());
-    out
+    Packed::new().u64(board).u64(entries).i32(count).finish()
 }
 
-/// `LeaderboardScoreUploaded_t`, 28 bytes.
+/// `LeaderboardScoreUploaded_t` bytes.
 pub fn uploaded_bytes(board: u64, score: i32, up: Option<Uploaded>) -> Vec<u8> {
     let up = up.filter(|u| u.result == eresult::OK);
-    let mut out = vec![0u8; 28];
-    out[0] = u8::from(up.is_some());
-    out[4..12].copy_from_slice(&board.to_le_bytes());
-    out[12..16].copy_from_slice(&score.to_le_bytes());
-    if let Some(up) = up {
-        out[16] = u8::from(up.changed);
-        out[20..24].copy_from_slice(&up.rank_new.to_le_bytes());
-        out[24..28].copy_from_slice(&up.rank_previous.to_le_bytes());
-    }
-    out
+    Packed::new()
+        .bool(up.is_some())
+        .u64(board)
+        .i32(score)
+        .bool(up.is_some_and(|u| u.changed))
+        .i32(up.map_or(0, |u| u.rank_new))
+        .i32(up.map_or(0, |u| u.rank_previous))
+        .finish()
 }
 
-/// `LeaderboardEntry_t`; 28 with UGC, else 20.
+/// `LeaderboardEntry_t`; UGC handle optional.
 pub fn entry_bytes(row: &Row, with_ugc: bool) -> Vec<u8> {
-    let mut out = row.steam_id.to_le_bytes().to_vec();
-    out.extend_from_slice(&row.rank.to_le_bytes());
-    out.extend_from_slice(&row.score.to_le_bytes());
     let count = i32::try_from(row.details.len()).unwrap_or(0);
-    out.extend_from_slice(&count.to_le_bytes());
-    if with_ugc {
-        out.extend_from_slice(&row.ugc.to_le_bytes());
-    }
-    out
+    let out = Packed::new()
+        .steam_id(row.steam_id)
+        .i32(row.rank)
+        .i32(row.score)
+        .i32(count);
+    if with_ugc { out.u64(row.ugc) } else { out }.finish()
 }
 
 #[derive(Default)]

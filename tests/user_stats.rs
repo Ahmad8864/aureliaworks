@@ -1,4 +1,5 @@
 //! Stats reads, writes, daemon down.
+#![cfg(target_os = "linux")]
 
 mod common;
 

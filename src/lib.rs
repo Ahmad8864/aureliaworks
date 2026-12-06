@@ -1,5 +1,8 @@
 //! Stand-in steamclient.so.
 
+#[macro_use]
+mod sret;
+
 mod apps;
 mod auth_sessions;
 mod auth_tickets;
@@ -10,6 +13,7 @@ pub mod exports;
 mod friends;
 mod global_stats;
 mod guard;
+mod host_path;
 mod http;
 mod iface;
 mod input;
@@ -26,6 +30,7 @@ pub mod networking;
 mod networking_cert;
 #[cfg_attr(not(gns), allow(dead_code))]
 mod p2p;
+mod pack;
 mod pushes;
 mod remote_storage;
 pub mod state;

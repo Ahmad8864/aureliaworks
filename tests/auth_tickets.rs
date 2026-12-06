@@ -1,4 +1,5 @@
 //! Auth tickets through the loaded library.
+#![cfg(target_os = "linux")]
 
 mod common;
 

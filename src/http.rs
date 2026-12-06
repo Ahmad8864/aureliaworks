@@ -10,6 +10,7 @@ use crate::guard::guard;
 use crate::iface::{Iface, c_str, pipe_user, version_of};
 use crate::ipc::{self, Fields, cmd, http_flag, http_outcome, put_blob};
 use crate::log;
+use crate::pack::Packed;
 use crate::state::state;
 
 /// `HTTPRequestCompleted_t` callback ID.
@@ -19,9 +20,9 @@ pub const HEADERS_RECEIVED: i32 = 2102;
 /// `HTTPRequestDataReceived_t` callback ID.
 pub const DATA_RECEIVED: i32 = 2103;
 /// Completed size since SDK 1.32.
-pub const COMPLETED_LEN: usize = 24;
+pub const COMPLETED_LEN: usize = crate::pack::by_os(24, 32);
 /// Completed size before SDK 1.32.
-pub const COMPLETED_OLD_LEN: usize = 20;
+pub const COMPLETED_OLD_LEN: usize = crate::pack::by_os(20, 24);
 /// Bytes asked per `HTTP_READ`.
 pub const CHUNK: u32 = 256 * 1024;
 /// Largest response body kept.
@@ -312,32 +313,31 @@ fn send_body(token: u32, req: &Request, cookie: Option<String>) -> Vec<u8> {
 }
 
 /// `HTTPRequestCompleted_t` bytes.
-pub fn completed(handle: u32, context: u64, ok: bool, status: u32, body: u32) -> [u8; 24] {
-    let mut out = [0u8; COMPLETED_LEN];
-    out[..4].copy_from_slice(&handle.to_le_bytes());
-    out[4..12].copy_from_slice(&context.to_le_bytes());
-    out[12] = u8::from(ok);
-    out[16..20].copy_from_slice(&status.to_le_bytes());
-    out[20..].copy_from_slice(&body.to_le_bytes());
+pub fn completed(handle: u32, context: u64, ok: bool, status: u32, body: u32) -> Vec<u8> {
+    let out = Packed::new()
+        .u32(handle)
+        .u64(context)
+        .bool(ok)
+        .u32(status)
+        .u32(body)
+        .finish();
+    debug_assert_eq!(out.len(), COMPLETED_LEN);
     out
 }
 
 /// `HTTPRequestHeadersReceived_t` bytes.
-pub fn headers_received(handle: u32, context: u64) -> [u8; 12] {
-    let mut out = [0u8; 12];
-    out[..4].copy_from_slice(&handle.to_le_bytes());
-    out[4..].copy_from_slice(&context.to_le_bytes());
-    out
+pub fn headers_received(handle: u32, context: u64) -> Vec<u8> {
+    Packed::new().u32(handle).u64(context).finish()
 }
 
 /// `HTTPRequestDataReceived_t` bytes.
-pub fn data_received(handle: u32, context: u64, offset: u32, len: u32) -> [u8; 20] {
-    let mut out = [0u8; 20];
-    out[..4].copy_from_slice(&handle.to_le_bytes());
-    out[4..12].copy_from_slice(&context.to_le_bytes());
-    out[12..16].copy_from_slice(&offset.to_le_bytes());
-    out[16..].copy_from_slice(&len.to_le_bytes());
-    out
+pub fn data_received(handle: u32, context: u64, offset: u32, len: u32) -> Vec<u8> {
+    Packed::new()
+        .u32(handle)
+        .u64(context)
+        .u32(offset)
+        .u32(len)
+        .finish()
 }
 
 /// Response head from the daemon.

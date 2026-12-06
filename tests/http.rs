@@ -1,4 +1,5 @@
 //! `ISteamHTTP` against a scripted daemon.
+#![cfg(target_os = "linux")]
 
 mod common;
 

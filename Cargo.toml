@@ -9,10 +9,12 @@ publish = false
 
 [dependencies]
 aureliaworks-abi = { path = "abi" }
-# O_NOFOLLOW per target.
-libc = "0.2"
 # GetFileDetails hash; no dependencies.
 sha1_smol = "1"
+
+[target.'cfg(unix)'.dependencies]
+# O_NOFOLLOW per target.
+libc = "0.2"
 
 [build-dependencies]
 cc = "1"

@@ -118,9 +118,9 @@ pub fn method(name: &str) -> Option<Slot> {
         | "GetStringForActionOrigin"
         | "GetStringForXboxOrigin"
         | "GetGlyphForXboxOrigin" => empty as Slot,
-        "GetDigitalActionData" => digital as Slot,
-        "GetAnalogActionData" => analog as Slot,
-        "GetMotionData" => motion as Slot,
+        "GetDigitalActionData" => sret_slot!(digital, DigitalData),
+        "GetAnalogActionData" => sret_slot!(analog, AnalogData),
+        "GetMotionData" => sret_slot!(motion, MotionData),
         _ => return None,
     };
     Some(slot)

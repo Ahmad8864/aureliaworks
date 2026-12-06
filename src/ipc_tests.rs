@@ -1,6 +1,7 @@
 use super::*;
 use crate::state::failure;
-use std::os::unix::net::UnixListener;
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::PathBuf;
 use std::sync::atomic::AtomicUsize;
 
 const SID: u64 = 76_561_197_960_287_930;

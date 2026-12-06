@@ -128,11 +128,8 @@ fn target() -> Option<(HSteamPipe, HSteamUser)> {
 }
 
 /// `PersonaStateChange_t` bytes.
-pub fn persona_change(steam_id: u64, flags: u32) -> [u8; 12] {
-    let mut out = [0u8; 12];
-    out[..8].copy_from_slice(&steam_id.to_le_bytes());
-    out[8..].copy_from_slice(&flags.to_le_bytes());
-    out
+pub fn persona_change(steam_id: u64, flags: u32) -> Vec<u8> {
+    crate::pack::Packed::new().u64(steam_id).u32(flags).finish()
 }
 
 /// `GameOverlayActivated_t` bytes.
@@ -541,7 +538,9 @@ pub fn method(version: &str, name: &str) -> Option<Slot> {
         "GetPersonaName" => get_persona_name as Slot,
         "GetPersonaState" => get_persona_state as Slot,
         "GetFriendCount" => get_friend_count as Slot,
-        "GetFriendByIndex" => get_friend_by_index as Slot,
+        "GetFriendByIndex" => {
+            sret_slot!(get_friend_by_index, SteamIdRet, index: c_int, flags: c_int)
+        }
         "GetFriendRelationship" => get_friend_relationship as Slot,
         "GetFriendPersonaState" => get_friend_persona_state as Slot,
         "GetFriendPersonaName" => get_friend_persona_name as Slot,
