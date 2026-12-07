@@ -110,6 +110,11 @@ extern "C" fn get_ip_country(this: *mut Iface) -> *const c_char {
     })
 }
 
+/// `k_EUniversePublic`, like Valve's client.
+extern "C" fn get_connected_universe(_this: *mut Iface) -> i32 {
+    1
+}
+
 /// Configured UI language; english fallback.
 extern "C" fn get_steam_ui_language(this: *mut Iface) -> *const c_char {
     guard("GetSteamUILanguage", c"english".as_ptr(), || {
@@ -186,6 +191,7 @@ pub fn method(name: &str) -> Option<Slot> {
         "GetAppID" => get_app_id as Slot,
         "GetServerRealTime" => get_server_real_time as Slot,
         "GetIPCountry" => get_ip_country as Slot,
+        "GetConnectedUniverse" => get_connected_universe as Slot,
         "GetSteamUILanguage" => get_steam_ui_language as Slot,
         "IsOverlayEnabled" => is_overlay_enabled as Slot,
         "GetImageSize" => get_image_size as Slot,
@@ -216,6 +222,11 @@ mod tests {
         assert!(!is_in_big_picture_mode(this));
         run_frame(this);
         assert_eq!(running_on_steam_hardware(this), 0);
+        assert_eq!(get_connected_universe(this), 1);
+        for v in ["SteamUtils002", "SteamUtils007", "SteamUtils011"] {
+            assert!(slots(v).unwrap().contains(&"GetConnectedUniverse"));
+        }
+        assert!(method("GetConnectedUniverse").is_some());
         assert!(
             slots("SteamUtils011")
                 .unwrap()
