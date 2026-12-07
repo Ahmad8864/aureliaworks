@@ -214,7 +214,7 @@ pub fn method(version: &str, name: &str) -> Option<Slot> {
         "GetFileNameAndSize" => file_name_and_size as Slot,
         "IsCloudEnabledForAccount" | "IsCloudEnabledForApp" => cloud_enabled as Slot,
         "SetCloudEnabledForApp" => set_cloud_enabled as Slot,
-        _ => return None,
+        _ => return crate::remote_saves::method(name),
     };
     Some(slot)
 }

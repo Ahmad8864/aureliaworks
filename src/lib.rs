@@ -32,6 +32,7 @@ mod networking_cert;
 mod p2p;
 mod pack;
 mod pushes;
+mod remote_saves;
 mod remote_storage;
 pub mod state;
 mod stats;
