@@ -104,5 +104,6 @@ Every declaration in the `aureliaworks-abi` crate (`abi/src/lib.rs`) is written 
 | UGC layouts for `STEAMUGC_INTERFACE_VERSION001`–`003` (as 004), `011` (as 012) and `019` (as 020); other parameters of some methods in 002, 003 and 011 | Inferred from the version comments in gbe_fork `sdk/steam/isteamugc*.h` and a comparison of the declared signatures; sizes not probed |
 | `ClanOfficerListResponse_t` (335, 16 bytes), `DownloadClanActivityCountsResult_t` (341, 1 byte), `SetPersonaNameResponse_t` (347, 8 bytes), `EquippedProfileItems_t` (351, 20 bytes) | A C++ probe with `sizeof`/`offsetof` against gbe_fork `sdk/steam` headers, `g++` and `g++ -m32` |
 | Keys of `coplay_<id>.vdf` (`coplay`, `steamID`, `gameID`, `playTime`) | Aurelia-Plus `aurelia/src/bridge/social.rs`, format facts only; not compared with a file written by Steam |
+| `SteamServersConnected_t` (101, 1 byte), `SteamServerConnectFailure_t` (102, 8 bytes: `EResult` 0, retrying 4), `SteamServersDisconnected_t` (103, 4 bytes) | A C++ probe with `sizeof`/`offsetof` against gbe_fork `sdk/steam` headers, `g++` and `g++ -m32` |
 
 When adding an interface, add a row here.

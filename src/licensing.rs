@@ -103,6 +103,13 @@ pub fn steam_id() -> u64 {
     daemon().map_or(0, |d| d.steam_id())
 }
 
+/// The daemon reported a change.
+pub fn note_session(online: bool) {
+    if let Some(d) = daemon() {
+        cache(&d).status = Some((Instant::now(), online));
+    }
+}
+
 /// Session alive per the daemon.
 pub fn logged_on(pipe: HSteamPipe, user: HSteamUser) -> bool {
     let Some(d) = daemon() else { return false };

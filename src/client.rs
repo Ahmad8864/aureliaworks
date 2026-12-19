@@ -30,11 +30,18 @@ extern "C" fn connect_to_global_user(_this: *mut Iface, pipe: HSteamPipe) -> HSt
             return 0;
         }
         // No daemon session, no user.
-        if let Err(e) = ipc::ensure_connected() {
-            log::line(&format!("ConnectToGlobalUser failed: {e}"));
-            return 0;
+        let daemon = match ipc::ensure_connected() {
+            Ok(daemon) => daemon,
+            Err(e) => {
+                log::line(&format!("ConnectToGlobalUser failed: {e}"));
+                return 0;
+            }
+        };
+        let user = state().connect_user(pipe);
+        if daemon.started_offline() {
+            crate::session_link::started_offline(pipe);
         }
-        state().connect_user(pipe)
+        user
     })
 }
 

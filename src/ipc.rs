@@ -1067,6 +1067,8 @@ struct Shared {
     pending: Mutex<HashMap<u32, Waiter>>,
     alive: AtomicBool,
     pushes: Mutex<VecDeque<Push>>,
+    /// We hung up ourselves.
+    closing: AtomicBool,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -1133,6 +1135,9 @@ fn read_loop(mut stream: Stream, shared: Arc<Shared>) {
             frame::PUSH if payload.first().is_some_and(|k| (100..105).contains(k)) => {
                 crate::friends::on_push(payload[0], &payload[1..]);
             }
+            frame::PUSH if payload.first() == Some(&crate::session_link::PUSH_CONNECTION) => {
+                crate::session_link::on_push(&payload[1..]);
+            }
             frame::PUSH => {
                 if let Some(Push::UgcDownloaded { app_id, id, result }) = Push::parse(&payload) {
                     crate::workshop::downloaded(app_id, id, result);
@@ -1155,6 +1160,9 @@ fn read_loop(mut stream: Stream, shared: Arc<Shared>) {
         pending.drain().map(|(_, w)| w).collect()
     };
     log::line("daemon connection closed");
+    if !shared.closing.load(Ordering::SeqCst) {
+        crate::session_link::daemon_lost();
+    }
     for waiter in drained {
         waiter.deliver(Err(Error::Disconnected));
     }
@@ -1167,6 +1175,7 @@ pub struct Daemon {
     next_id: AtomicU32,
     app_id: u32,
     steam_id: u64,
+    offline: bool,
 }
 
 impl Daemon {
@@ -1205,6 +1214,7 @@ impl Daemon {
             next_id: AtomicU32::new(1),
             app_id,
             steam_id,
+            offline: message.starts_with("offline"),
         }))
     }
 
@@ -1217,12 +1227,18 @@ impl Daemon {
         self.steam_id
     }
 
+    /// Connected without a Steam session.
+    pub fn started_offline(&self) -> bool {
+        self.offline
+    }
+
     pub fn is_alive(&self) -> bool {
         self.shared.alive.load(Ordering::SeqCst)
     }
 
     /// Hangs up; pending calls fail.
     pub fn close(&self) {
+        self.shared.closing.store(true, Ordering::SeqCst);
         let _ = lock(&self.writer).shutdown(std::net::Shutdown::Both);
     }
 

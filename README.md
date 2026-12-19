@@ -123,6 +123,12 @@ The file methods work on the app's Cloud folder that the daemon names (`<Steam>/
 
 Tickets from other players: `BeginAuthSession` sends the ticket and the claimed SteamID to the daemon (IPC command 9). The daemon checks it locally: the session ticket must parse, its game connect token and the Steam-signed ownership ticket inside must name that SteamID, the RSA signature must verify with Steam's public key, the app must be the game's (`k_EBeginAuthSessionResultGameMismatch`) and the ownership ticket must not have expired (`k_EBeginAuthSessionResultExpiredTicket`); anything else is `k_EBeginAuthSessionResultInvalidTicket`, and a second ticket for a SteamID that already has a session is `k_EBeginAuthSessionResultDuplicateRequest`. A ticket that passes is also listed in Steam's AuthList as a received ticket, so Steam's verdict can come back later. Every begun session posts `ValidateAuthTicketResponse_t` (143) with `k_EAuthSessionResponseOK` right away; when Steam later rejects the ticket, another 143 carries Steam's response and the session ends (a different owner from Steam, for Family Sharing, is posted the same way). `EndAuthSession` drops the session and unlists the ticket (IPC command 10). `UserHasLicenseForApp` answers from the session table for other players (`HasLicense` for the game and the DLC listed in their ownership ticket, `NoAuth` for unknown users) and from ownership for the player. Without a daemon, or with one that does not know command 9, every ticket is refused as invalid. Offline, the daemon still checks tickets but cannot list them.
 
+## Losing and regaining Steam
+
+The daemon checks the session of every connected game. When it is lost the game gets `SteamServersDisconnected_t` (103), and `SteamServersConnected_t` (101) once the same account is back; a game that started offline gets `SteamServerConnectFailure_t` (102) first. The connection to the daemon stays open through all of this. While a game runs, the daemon tries to log on again after 30 s, then at doubling intervals up to 10 minutes, and not at all after Steam refused the login. If the daemon itself stops, the game gets 103 and stays offline until it is restarted.
+
+Offline, `RequestCurrentStats` answers with the last stats the daemon saw for that account and game, and `StoreStats` (with `--stats-writes on`) is queued. The queue is sent when Steam is back, also after the game has closed, and only adds to what Steam has: achievements unlocked elsewhere stay unlocked. After five refusals by Steam the queue is dropped with a warning in the log.
+
 ## Stats and achievements
 
 `ISteamUserStats` versions 003 to 013 read the user's stats, achievements and achievement names from Steam through the daemon (`ClientGetUserStats` with the game's schema). `RequestCurrentStats` posts `UserStatsReceived_t`; version 013, which has no `RequestCurrentStats`, fetches when the game gets the interface. `RequestUserStats` reads another user's stats as an API call. `GetStat` checks the stat type like Steam does.
@@ -160,7 +166,7 @@ Games that cannot finish a purchase this way:
 
 - games that cancel an order when the authorization does not arrive within a short time (the web approval plus the CLI step takes longer than the overlay);
 - games that wait for `GameOverlayActivated_t` before or after the prompt (the overlay never activates);
-- games started while the daemon is offline (cached ownership only; no purchase prompts reach them);
+- games playing while Steam is unreachable (no purchase prompts reach them until the session is back);
 - purchases made outside `ISteamMicroTxn`, for example store pages the game opens itself (they open in the browser).
 
 ## Workshop
