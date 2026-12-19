@@ -21,6 +21,10 @@ pub const INVALID_QUERY: u64 = u64::MAX;
 pub const LIST_SUBSCRIBED: u32 = 6;
 /// `k_EUserUGCList_Published`.
 pub const LIST_PUBLISHED: u32 = 0;
+/// `k_EUserUGCList_Favorited`.
+pub const LIST_FAVORITED: u32 = 5;
+/// `k_EUserUGCList_Followed`.
+pub const LIST_FOLLOWED: u32 = 8;
 /// `k_UGCUpdateHandleInvalid`.
 pub const INVALID_UPDATE: u64 = u64::MAX;
 /// Item state answer lifetime.
@@ -70,9 +74,10 @@ pub fn layout(version: &str) -> Option<Layout> {
     let old = (by_os(9764, 9776), by_os(12, 16));
     let new = (by_os(9772, 9784), by_os(28, 32));
     let (query_completed, (details, item_installed)) = match n {
-        4..=10 => (24, old),
-        12..=18 => (280, old),
-        20 | 21 => (280, new),
+        // 001-003 inferred from later headers.
+        1..=10 => (24, old),
+        11..=18 => (280, old),
+        19..=21 => (280, new),
         _ => return None,
     };
     Some(Layout {
@@ -99,15 +104,15 @@ fn put_text(buf: &mut [u8], (at, cap): (usize, usize), text: &str) -> bool {
 /// `SteamUGCDetails_t` bytes, `size` long.
 pub fn details_bytes(item: &UgcItem, size: usize) -> Vec<u8> {
     let clamp = |n: u64| i32::try_from(n).unwrap_or(i32::MAX);
-    let tags = text(&item.tags, TAGS_LEN);
+    let tags = cut(&item.tags, TAGS_LEN);
     let mut b = Packed::new()
         .u64(item.id)
         .i32(item.result)
         .u32(item.file_type)
         .u32(item.creator_app)
         .u32(item.consumer_app)
-        .bytes(text(&item.title, 129), 129)
-        .bytes(text(&item.description, 8000), 8000)
+        .bytes(cut(&item.title, 129), 129)
+        .bytes(cut(&item.description, 8000), 8000)
         .u64(item.owner)
         .u32(item.created)
         .u32(item.updated)
@@ -119,10 +124,10 @@ pub fn details_bytes(item: &UgcItem, size: usize) -> Vec<u8> {
         .bytes(tags, TAGS_LEN)
         .u64(item.file)
         .u64(item.preview_file)
-        .bytes(text(&item.file_name, 260), 260)
+        .bytes(cut(&item.file_name, 260), 260)
         .i32(clamp(item.file_size))
         .i32(clamp(item.preview_size))
-        .bytes(text(&item.url, 256), 256)
+        .bytes(cut(&item.url, 256), 256)
         .u32(item.votes_up)
         .u32(item.votes_down)
         .u32(item.score.to_bits())
@@ -137,7 +142,7 @@ pub fn details_bytes(item: &UgcItem, size: usize) -> Vec<u8> {
 const TAGS_LEN: usize = 1025;
 
 /// Text cut to leave a NUL.
-fn text(text: &str, cap: usize) -> &[u8] {
+pub fn cut(text: &str, cap: usize) -> &[u8] {
     let bytes = text.as_bytes();
     &bytes[..bytes.len().min(cap - 1)]
 }

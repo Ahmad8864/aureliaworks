@@ -99,5 +99,8 @@ Every declaration in the `aureliaworks-abi` crate (`abi/src/lib.rs`) is written 
 | Older Windows layouts: `SteamUGCDetails_t` before `STEAMUGC_INTERFACE_VERSION020` 9776 bytes, old `ItemInstalled_t` 16, old `HTTPRequestCompleted_t` 24 | Inferred from the pack-8 rule (`src/pack.rs`); no header for these versions in the SDK copy used |
 | `CSteamID` and `CGameID` are declared under `#pragma pack(push, 1)`, so as members they add no padding | gbe_fork `sdk/steam/steamclientpublic.h`; offsets confirmed by the probes above (`UserStatsReceived_t::m_steamIDUser` at 12 on both) |
 | `ActiveProcess\pid` handling by `SteamAPI_IsSteamRunning` (`RegQueryValueExW`, `OpenProcess(0x400)`, `GetExitCodeProcess` == `STILL_ACTIVE`) | Disassembly of shipped `steam_api64.dll` builds (facts only); the probe in `tests/fixtures/wine_probe.c` repeats the check under Wine |
+| Layouts of the shared-file and old Workshop callbacks (1307, 1309, 1311, 1312, 1314, 1316–1320, 1324–1328) | A C++ probe with `sizeof`/`offsetof` against gbe_fork `sdk/steam` headers, `g++` and `g++ -m32` |
+| Layouts of the UGC vote, favorite, playtime, dependency, delete and EULA callbacks (3402, 3407–3417, 3420), beacon callbacks (5301, 5302, 5304) and follower callbacks (344–346) | A C++ probe with `sizeof`/`offsetof` against gbe_fork `sdk/steam` headers, `g++` and `g++ -m32` |
+| UGC layouts for `STEAMUGC_INTERFACE_VERSION001`–`003` (as 004), `011` (as 012) and `019` (as 020); other parameters of some methods in 002, 003 and 011 | Inferred from the version comments in gbe_fork `sdk/steam/isteamugc*.h` and a comparison of the declared signatures; sizes not probed |
 
 When adding an interface, add a row here.

@@ -25,6 +25,30 @@ pub mod cmd {
     pub const LOBBY_LINK: u8 = 167;
     pub const SERVER_FAVORITES: u8 = 168;
     pub const EDIT_FAVORITE: u8 = 169;
+    pub const SHARE_FILE: u8 = 170;
+    pub const SHARED_FILE: u8 = 171;
+    pub const UGC_VOTE: u8 = 172;
+    pub const UGC_USER_VOTE: u8 = 173;
+    pub const UGC_DELETE: u8 = 174;
+    pub const PLAYTIME_START: u8 = 175;
+    pub const PLAYTIME_STOP: u8 = 176;
+    pub const PLAYTIME_STOP_ALL: u8 = 177;
+    pub const UGC_CHILD: u8 = 178;
+    pub const UGC_APP: u8 = 179;
+    pub const UGC_APPS: u8 = 180;
+    pub const UGC_FAVORITE: u8 = 181;
+    pub const PUBLISH_CLOUD_ITEM: u8 = 182;
+    pub const UPDATE_CLOUD_ITEM: u8 = 183;
+    pub const DELETE_FILE: u8 = 184;
+    pub const PARTY_CREATE: u8 = 185;
+    pub const PARTY_JOIN: u8 = 186;
+    pub const PARTY_SLOTS: u8 = 187;
+    pub const PARTY_DESTROY: u8 = 188;
+    pub const PARTY_JOINED: u8 = 189;
+    pub const PARTY_CANCELLED: u8 = 190;
+    pub const FOLLOWER_COUNT: u8 = 191;
+    pub const IS_FOLLOWING: u8 = 192;
+    pub const FOLLOWING: u8 = 193;
 }
 
 /// How long answers stay fresh.

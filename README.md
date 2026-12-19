@@ -95,9 +95,10 @@ The file methods work on the app's Cloud folder that the daemon names (`<Steam>/
 `GetQuota` reports the app's Cloud quota from PICS (`ufs/quota`) as the total and that quota minus the bytes in the Cloud folder as available. It returns false when the app has no quota or the daemon is unreachable; versions before 014 get the values clamped to `int32`.
 
 - Reads (`FileRead`, `FileExists`, `GetFileSize`, `GetFileTimestamp`, `GetFileCount`, `GetFileNameAndSize`) always work while the daemon has a session.
-- Writes are off by default. `FileWrite` succeeds only after `aurelia config aureliaworks --cloud-write on`; it writes atomically and new files are uploaded by the after-exit sync.
-- `FileDelete` and `FileForget` are refused: a local delete would come back with the next download.
-- Asynchronous, streaming, quota, UGC and Workshop methods are still stubs.
+- Writes are on by default; `aurelia config aureliaworks --cloud-write off` makes `FileWrite` and `FileDelete` fail. `FileWrite` writes atomically and new files are uploaded by the after-exit sync.
+- `FileDelete` removes the local file and asks the daemon to delete the Cloud copy; both need the write switch. `FileForget` is refused, because a kept local file would be uploaded again after exit.
+- `FileShare` uploads the file if needed and completes with `RemoteStorageFileShareResult_t`. `UGCDownload` and `UGCDownloadToLocation` fetch a shared file through the daemon; `GetUGCDownloadProgress`, `GetUGCDetails` and `UGCRead` read it.
+- The old Workshop methods (`PublishWorkshopFile`, `UpdatePublishedFile*`, `GetPublishedFileDetails`, the `Enumerate*` calls, votes and subscriptions) complete with their own callbacks. Publishing needs `--workshop-publish on`. `UpdatePublishedFile` of version 005 takes a struct by value and stays a stub.
 - Without the daemon every call fails (false, 0 or an empty name).
 
 ## HTTP (`ISteamHTTP`)
@@ -162,16 +163,24 @@ Games that cannot finish a purchase this way:
 
 ## Workshop
 
-`ISteamUGC` versions 004 to 010, 012 to 018, 020 and 021 answer through the daemon:
+All `ISteamUGC` versions (001 to 021) answer through the daemon:
 
-- Queries: `CreateQueryAllUGCRequest` (page or cursor), `CreateQueryUGCDetailsRequest`, and `CreateQueryUserUGCRequest` for the player's own subscribed list and any account's published list (`PublishedFile.GetUserFiles`). `SetSearchText`, `AddRequiredTag` and `AddExcludedTag` shape the query; output-only setters are accepted. `SendQueryUGCRequest` completes with `SteamUGCQueryCompleted_t`, and `GetQueryUGCResult` fills `SteamUGCDetails_t` from `PublishedFile.QueryFiles` / `GetDetails`. `GetQueryUGCMetadata`, `GetQueryUGCPreviewURL`, the key-value tag getters (by index and by key) and the additional-preview getters (version 008 and later) read the same answer. Other user lists (voted, favorited, ...) return `k_UGCQueryHandleInvalid`.
+- Queries: `CreateQueryAllUGCRequest` (page or cursor), `CreateQueryUGCDetailsRequest`, and `CreateQueryUserUGCRequest` for the player's own subscribed list and any account's published list (`PublishedFile.GetUserFiles`). `SetSearchText`, `AddRequiredTag` and `AddExcludedTag` shape the query; output-only setters are accepted. `SendQueryUGCRequest` completes with `SteamUGCQueryCompleted_t`, and `GetQueryUGCResult` fills `SteamUGCDetails_t` from `PublishedFile.QueryFiles` / `GetDetails`. `GetQueryUGCMetadata`, `GetQueryUGCPreviewURL`, the key-value tag getters (by index and by key) and the additional-preview getters (version 008 and later) read the same answer. Favorited and followed lists work too. The voted, will-vote-later and used-or-played lists return `k_UGCQueryHandleInvalid`, and the sort order of user lists is ignored.
 - `SubscribeItem` / `UnsubscribeItem` change the real subscription. `GetNumSubscribedItems` and `GetSubscribedItems` read it.
 - `GetItemState`, `GetItemInstallInfo` and `GetItemDownloadInfo` read Aurelia's `appworkshop_<appid>.acf` and the content folder; `NeedsUpdate` compares the installed manifest with Steam's. Answers are cached for 2 s per item (not while downloading), and subscribing or downloading drops the entry.
 - `DownloadItem` has the daemon download the item with Aurelia's Workshop installer; the daemon pushes the result and the game gets `DownloadItemResult_t` and, on success, `ItemInstalled_t`.
 
-Struct sizes follow the interface version, because `SteamUGCQueryCompleted_t`, `SteamUGCDetails_t` and `ItemInstalled_t` grew over SDK releases. Versions without a verified layout (001 to 003, 011, 019) stay stubs.
+Struct sizes follow the interface version, because `SteamUGCQueryCompleted_t`, `SteamUGCDetails_t` and `ItemInstalled_t` grew over SDK releases. The layouts of 001 to 003, 011 and 019 are inferred from SDK header comments, not probed. Versions 002, 003 and 011 declare some methods with other parameters and get their own implementations.
+
+Votes, favorites, playtime tracking, item and app dependencies and `DeleteItem` go through typed daemon calls for the running game. `DeleteItem` needs `--workshop-publish on`. `BInitWorkshopForGameServer` stays a stub.
 
 Publishing is off by default and turned on with `aurelia config aureliaworks --workshop-publish on`. Then `CreateItem` creates an item with `PublishedFile.Publish` (`CreateItemResult_t`), and `StartItemUpdate` with `SetItemTitle`, `SetItemDescription`, `SetItemVisibility` and `SetItemTags` is sent by `SubmitItemUpdate` as `PublishedFile.Update` (`SubmitItemUpdateResult_t`). Content folders, preview images and videos, metadata, key-value tags and non-English text are not supported: those setters return false and the following `SubmitItemUpdate` fails without contacting Steam. With publishing off, both calls fail with `k_EResultFail`.
+
+## Parties and followers
+
+`ISteamParties` creates, joins, resizes and destroys beacons through the daemon. `GetNumActiveBeacons` and `GetNumAvailableBeaconLocations` answer 0, and the reservation callback (5303) is never posted.
+
+`GetFollowerCount`, `IsFollowing` and `EnumerateFollowingList` complete with callbacks 344 to 346.
 
 ## Invites and joining
 

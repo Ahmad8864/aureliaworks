@@ -96,12 +96,36 @@ extern "C" fn file_timestamp(this: *mut Iface, name: *const c_char) -> i64 {
     })
 }
 
-/// Deleting needs Cloud-side deletes.
-extern "C" fn file_delete(_this: *mut Iface, name: *const c_char) -> bool {
+/// Local file first, then Steam's copy.
+extern "C" fn file_delete(this: *mut Iface, name: *const c_char) -> bool {
     guard("FileDelete", false, || {
+        let (pipe, user) = pipe_user(this);
+        // SAFETY: caller passes a C string.
+        let name = unsafe { name_of(name) }.and_then(|n| cloud::normalize(&n));
+        let Some(name) = name else { return false };
+        if !store(this).is_some_and(|s| s.remove(&name)) {
+            return false;
+        }
+        let mut body = Vec::new();
+        crate::ipc::put_blob(&mut body, name.as_bytes());
+        // Never uploaded files fail here.
+        crate::game_calls::send(
+            pipe,
+            user,
+            crate::game_calls::cmd::DELETE_FILE,
+            &body,
+            |_, _| {},
+        );
+        true
+    })
+}
+
+/// Local-only files would upload again.
+extern "C" fn file_forget(_this: *mut Iface, name: *const c_char) -> bool {
+    guard("FileForget", false, || {
         // SAFETY: caller passes a C string.
         let name = unsafe { name_of(name) }.unwrap_or_default();
-        log::line(&format!("Cloud delete of {name} not supported; refused"));
+        log::line(&format!("FileForget of {name} refused; not supported"));
         false
     })
 }
@@ -209,12 +233,18 @@ pub fn method(version: &str, name: &str) -> Option<Slot> {
         "FilePersisted" => file_exists as Slot,
         "GetFileSize" => file_size as Slot,
         "GetFileTimestamp" => file_timestamp as Slot,
-        "FileDelete" | "FileForget" => file_delete as Slot,
+        "FileDelete" => file_delete as Slot,
+        "FileForget" => file_forget as Slot,
         "GetFileCount" => file_count as Slot,
         "GetFileNameAndSize" => file_name_and_size as Slot,
         "IsCloudEnabledForAccount" | "IsCloudEnabledForApp" => cloud_enabled as Slot,
         "SetCloudEnabledForApp" => set_cloud_enabled as Slot,
-        _ => return crate::remote_saves::method(name),
+        _ => {
+            let number = version_number(version);
+            return crate::remote_saves::method(name)
+                .or_else(|| crate::shared_files::method(number, name))
+                .or_else(|| crate::published_files::method(number, name));
+        }
     };
     Some(slot)
 }

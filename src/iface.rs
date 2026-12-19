@@ -124,14 +124,11 @@ fn implemented(version: &str, method: &str) -> Option<Slot> {
         matchmaking::method(method)
     } else if version.starts_with("STEAMUSERSTATS_INTERFACE_VERSION") {
         user_stats::method(version, method)
+    } else if version.starts_with("SteamParties") {
+        crate::parties::method(method)
     } else if version.starts_with("STEAMHTTP_INTERFACE_VERSION") {
         crate::http::method(method)
     } else if version.starts_with("STEAMUGC_INTERFACE_VERSION") {
-        // Struct layouts unverified for these.
-        let unverified = ["001", "002", "003", "011", "019"];
-        if unverified.iter().any(|v| version.ends_with(v)) {
-            return None;
-        }
         ugc::method(version, method)
     } else if matches!(
         version,
@@ -336,11 +333,15 @@ mod tests {
     }
 
     #[test]
-    fn unverified_ugc_versions_stay_stubs() {
-        for v in ["001", "002", "003", "011", "019"] {
-            let version = format!("STEAMUGC_INTERFACE_VERSION{v}");
-            for name in slots(&version).unwrap() {
-                assert!(implemented(&version, name).is_none(), "{version}::{name}");
+    fn every_ugc_version_serves_queries() {
+        for v in 1..=21 {
+            let version = format!("STEAMUGC_INTERFACE_VERSION{v:03}");
+            for name in ["SendQueryUGCRequest", "GetQueryUGCResult"] {
+                assert!(
+                    slots(&version).unwrap().contains(&name),
+                    "{version}::{name}"
+                );
+                assert!(implemented(&version, name).is_some(), "{version}::{name}");
             }
         }
     }

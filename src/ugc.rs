@@ -10,7 +10,8 @@ use crate::ipc::{ugc_flag, ugc_kind};
 use crate::licensing;
 use crate::log;
 use crate::workshop::{
-    self, INVALID_QUERY, INVALID_UPDATE, LIST_PUBLISHED, LIST_SUBSCRIBED, Layout, Spec,
+    self, INVALID_QUERY, INVALID_UPDATE, LIST_FAVORITED, LIST_FOLLOWED, LIST_PUBLISHED,
+    LIST_SUBSCRIBED, Layout, Spec,
 };
 
 /// Struct sizes for `this`.
@@ -49,7 +50,7 @@ extern "C" fn create_user_query(
                 page,
                 ..Spec::default()
             },
-            LIST_PUBLISHED => Spec {
+            LIST_PUBLISHED | LIST_FAVORITED | LIST_SUBSCRIBED | LIST_FOLLOWED => Spec {
                 kind: ugc_kind::USER,
                 account,
                 list,
@@ -352,7 +353,7 @@ pub struct StringArray {
 ///
 /// # Safety
 /// `array` null or valid.
-unsafe fn read_strings(array: *const StringArray) -> Option<Vec<String>> {
+pub unsafe fn read_strings(array: *const StringArray) -> Option<Vec<String>> {
     if array.is_null() {
         return None;
     }
@@ -482,6 +483,53 @@ extern "C" fn install_info(
     })
 }
 
+/// Version 002 has no fifth argument.
+extern "C" fn install_info_v002(
+    this: *mut Iface,
+    id: u64,
+    size: *mut u64,
+    folder: *mut c_char,
+    cap: u32,
+) -> bool {
+    install_info(this, id, size, folder, cap, std::ptr::null_mut())
+}
+
+/// Version 003 asks for legacy content.
+extern "C" fn install_info_v003(
+    this: *mut Iface,
+    id: u64,
+    size: *mut u64,
+    folder: *mut c_char,
+    cap: u32,
+    legacy: *mut bool,
+) -> bool {
+    let found = install_info(this, id, size, folder, cap, std::ptr::null_mut());
+    put(legacy, false);
+    found
+}
+
+/// Versions 002 and 003 only.
+extern "C" fn update_info(
+    this: *mut Iface,
+    id: u64,
+    needs_update: *mut bool,
+    downloading: *mut bool,
+    done: *mut u64,
+    total: *mut u64,
+) -> bool {
+    guard("GetItemUpdateInfo", false, || {
+        let (pipe, user) = pipe_user(this);
+        let Some(state) = workshop::state_of(pipe, user, id) else {
+            return false;
+        };
+        put(needs_update, state.flags & ugc_flag::NEEDS_UPDATE != 0);
+        put(downloading, state.flags & ugc_flag::DOWNLOADING != 0);
+        put(done, state.downloaded);
+        put(total, state.total);
+        true
+    })
+}
+
 extern "C" fn download_info(this: *mut Iface, id: u64, done: *mut u64, total: *mut u64) -> bool {
     guard("GetItemDownloadInfo", false, || {
         let (pipe, user) = pipe_user(this);
@@ -547,6 +595,8 @@ pub fn method(version: &str, name: &str) -> Option<Slot> {
         "SubmitItemUpdate" => submit_item_update as Slot,
         "GetItemUpdateProgress" => item_update_progress as Slot,
         "CreateQueryUserUGCRequest" => create_user_query as Slot,
+        // 011 only pages by cursor.
+        "CreateQueryAllUGCRequest" if number == 11 => create_all_query_cursor as Slot,
         "CreateQueryAllUGCRequest" | "CreateQueryAllUGCRequestPage" => create_all_query as Slot,
         "CreateQueryAllUGCRequestCursor" => create_all_query_cursor as Slot,
         "CreateQueryUGCDetailsRequest" => create_details_query as Slot,
@@ -572,10 +622,13 @@ pub fn method(version: &str, name: &str) -> Option<Slot> {
         "GetNumSubscribedItems" => num_subscribed as Slot,
         "GetSubscribedItems" => subscribed_items as Slot,
         "GetItemState" => item_state as Slot,
+        "GetItemInstallInfo" if number == 2 => install_info_v002 as Slot,
+        "GetItemInstallInfo" if number == 3 => install_info_v003 as Slot,
+        "GetItemUpdateInfo" => update_info as Slot,
         "GetItemInstallInfo" => install_info as Slot,
         "GetItemDownloadInfo" => download_info as Slot,
         "DownloadItem" => download_item as Slot,
-        _ => return None,
+        _ => return crate::ugc_social::method(name),
     };
     Some(slot)
 }
@@ -587,7 +640,7 @@ mod tests {
 
     #[test]
     fn every_table_wires_core_methods() {
-        for v in [4, 5, 10, 12, 18, 20, 21] {
+        for v in 4..=21 {
             let version = format!("STEAMUGC_INTERFACE_VERSION{v:03}");
             let names = slots(&version).unwrap();
             for needed in [
@@ -602,6 +655,23 @@ mod tests {
             }
             assert!(workshop::layout(&version).is_some());
         }
+    }
+
+    #[test]
+    fn odd_versions_get_their_signatures() {
+        let slot = |n: u32, name: &str| {
+            let version = format!("STEAMUGC_INTERFACE_VERSION{n:03}");
+            assert!(slots(&version).unwrap().contains(&name), "{n} {name}");
+            method(&version, name).unwrap() as usize
+        };
+        let page = slot(10, "CreateQueryAllUGCRequest");
+        let cursor = create_all_query_cursor as Slot as usize;
+        assert_ne!(page, cursor);
+        assert_eq!(slot(11, "CreateQueryAllUGCRequest"), cursor);
+        let installs: std::collections::HashSet<_> =
+            (2..=4).map(|n| slot(n, "GetItemInstallInfo")).collect();
+        assert_eq!(installs.len(), 3);
+        slot(3, "GetItemUpdateInfo");
     }
 
     #[test]

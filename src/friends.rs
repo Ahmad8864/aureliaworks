@@ -561,7 +561,7 @@ pub fn method(version: &str, name: &str) -> Option<Slot> {
         "GetMediumFriendAvatar" => medium_avatar as Slot,
         "GetLargeFriendAvatar" => large_avatar as Slot,
         "InviteUserToGame" => crate::invites::game_slot(),
-        _ => return None,
+        _ => return crate::followers::method(name),
     };
     Some(slot)
 }

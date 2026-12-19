@@ -120,6 +120,13 @@ impl Store {
         Some(n)
     }
 
+    /// Removes one file; false when absent.
+    pub fn remove(&self, name: &str) -> bool {
+        self.writable
+            && self.meta(name).is_some()
+            && (self.path(name)).is_some_and(|p| std::fs::remove_file(p).is_ok())
+    }
+
     pub fn exists(&self, name: &str) -> bool {
         self.meta(name).is_some()
     }
