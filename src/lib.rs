@@ -13,6 +13,7 @@ mod client;
 mod client_only;
 pub mod cloud;
 mod community;
+mod coordinator;
 pub mod exports;
 mod favorites;
 mod followers;

@@ -106,5 +106,7 @@ Every declaration in the `aureliaworks-abi` crate (`abi/src/lib.rs`) is written 
 | Keys of `coplay_<id>.vdf` (`coplay`, `steamID`, `gameID`, `playTime`) | Aurelia-Plus `aurelia/src/bridge/social.rs`, format facts only; not compared with a file written by Steam |
 | `SteamServersConnected_t` (101, 1 byte), `SteamServerConnectFailure_t` (102, 8 bytes: `EResult` 0, retrying 4), `SteamServersDisconnected_t` (103, 4 bytes) | A C++ probe with `sizeof`/`offsetof` against gbe_fork `sdk/steam` headers, `g++` and `g++ -m32` |
 | `ScreenshotReady_t` (2301, 8 bytes: handle 0, `EResult` 4), `ScreenshotRequested_t` (2302, 1 byte) | A C++ probe with `sizeof`/`offsetof` against gbe_fork `sdk/steam` headers, `g++` and `g++ -m32` |
+| `GCMessageAvailable_t` (1701, 4 bytes), `GCMessageFailed_t` (1702, 1 byte), `EGCResults` 0-4 | gbe_fork `sdk/steam/isteamgamecoordinator.h`; sizes from a C++ probe, `g++` and `g++ -m32` |
+| `CMsgGCClient` on EMsg 5452 (to the coordinator) and 5453 (from it), sent with the app as routing app | `aurelia-steam-vent-proto` enums and messages; not tried against a live coordinator yet |
 
 When adding an interface, add a row here.

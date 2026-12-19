@@ -184,6 +184,10 @@ Votes, favorites, playtime tracking, item and app dependencies and `DeleteItem` 
 
 Publishing is off by default and turned on with `aurelia config aureliaworks --workshop-publish on`. Then `CreateItem` creates an item with `PublishedFile.Publish` (`CreateItemResult_t`), and `StartItemUpdate` with `SetItemTitle`, `SetItemDescription`, `SetItemVisibility` and `SetItemTags` is sent by `SubmitItemUpdate` as `PublishedFile.Update` (`SubmitItemUpdateResult_t`). Content folders, preview images and videos, metadata, key-value tags and non-English text are not supported: those setters return false and the following `SubmitItemUpdate` fails without contacting Steam. With publishing off, both calls fail with `k_EResultFail`.
 
+## Game Coordinator
+
+`SteamGameCoordinator001` relays messages between the game and its own coordinator (`CMsgGCClient`, IPC 201). The daemon sets the app ID, so a game can't reach another game's coordinator, and neither side reads the payload. Incoming messages are queued per pipe and announced with `GCMessageAvailable_t` (1701); a message Steam did not take posts `GCMessageFailed_t` (1702). Messages are limited to 4 MiB.
+
 ## Screenshots
 
 `WriteScreenshot` and `AddScreenshotToLibrary` (JPEG, PNG or TGA) store the picture where Valve's client keeps it: `userdata/<account>/760/remote/<appid>/screenshots`, with a thumbnail and an entry in `screenshots.vdf`, so Steam shows it and can upload it later. Aurelia uploads nothing. While Steam is running its list is left alone, because Steam would overwrite it; the picture is still saved. `ScreenshotReady_t` (2301) reports the result. `TriggerScreenshot` posts `ScreenshotRequested_t` (2302) only to games that hooked screenshots. `SetLocation`, `TagUser`, `TagPublishedFile` and `AddVRScreenshotToLibrary` stay stubs.
