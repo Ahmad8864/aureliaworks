@@ -3,6 +3,7 @@
 #[macro_use]
 mod sret;
 
+mod a2s;
 mod account;
 mod activity;
 mod apps;
@@ -46,6 +47,7 @@ mod pushes;
 mod remote_saves;
 mod remote_storage;
 mod screenshots;
+mod servers;
 mod session_link;
 mod shared_files;
 pub mod state;

@@ -109,5 +109,8 @@ Every declaration in the `aureliaworks-abi` crate (`abi/src/lib.rs`) is written 
 | `GCMessageAvailable_t` (1701, 4 bytes), `GCMessageFailed_t` (1702, 1 byte), `EGCResults` 0-4 | gbe_fork `sdk/steam/isteamgamecoordinator.h`; sizes from a C++ probe, `g++` and `g++ -m32` |
 | `CMsgGCClient` on EMsg 5452 (to the coordinator) and 5453 (from it), sent with the app as routing app | `aurelia-steam-vent-proto` enums and messages; not tried against a live coordinator yet |
 | `GamepadTextInputDismissed_t` (714, 12 bytes: submitted 0, length 4, AppID 8), `FloatingGamepadTextInputDismissed_t` (738, 1 byte); `ShowGamepadTextInput` gained its last argument in SteamUtils007; timeline parameters per version | gbe_fork `sdk/steam/isteamutils*.h`, `isteamtimeline*.h`; sizes from a C++ probe, `g++` and `g++ -m32` |
+| `gameserveritem_t` (380 bytes), `MatchMakingKeyValuePair_t` (two 256-byte strings, passed as one array), response classes and their method order, filter names | gbe_fork `sdk/steam/matchmakingtypes.h`, `isteammatchmaking.h`; offsets from a C++ probe, `g++` and `g++ -m32` |
+| A2S info, players, rules, challenges and split packets; directory filter names (`gametype`, `gamedata`, `full`, `empty`, `nor`) | Valve Developer Wiki, "Server queries" and "Master Server Query Protocol"; not compared with the real client's requests |
+| `CMsgClientGMSServerQuery` (6403) and its answer (6404), region 255 | `aurelia-steam-vent-proto`; that the CM answers it: Aurelia-Plus `matchmakingservers.c`, behaviour only |
 
 When adding an interface, add a row here.

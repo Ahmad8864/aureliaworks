@@ -120,6 +120,8 @@ fn implemented(version: &str, method: &str) -> Option<Slot> {
         remote_storage::method(version, method)
     } else if matches!(version, "SteamNetworking005" | "SteamNetworking006") {
         crate::p2p::method(method)
+    } else if version.starts_with("SteamMatchMakingServers") {
+        crate::servers::method(method)
     } else if version == "SteamMatchMaking009" {
         matchmaking::method(method)
     } else if version.starts_with("STEAMUSERSTATS_INTERFACE_VERSION") {

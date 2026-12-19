@@ -48,6 +48,7 @@ pub unsafe extern "C" fn Steam_BGetCallback(pipe: HSteamPipe, msg: *mut Callback
         // GNS posts into the queue.
         crate::networking::pump();
         pushes::pump();
+        crate::servers::pump(pipe);
         match state().next_callback(pipe) {
             Some(next) => {
                 // SAFETY: caller passes writable struct.

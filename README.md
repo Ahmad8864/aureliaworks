@@ -115,7 +115,20 @@ The file methods work on the app's Cloud folder that the daemon names (`<Steam>/
 
 ## Lobbies (`ISteamMatchmaking`)
 
-`SteamMatchMaking009` lobbies are real Steam lobbies: the daemon sends the CM matchmaking messages for create, join, leave, list (with string, numerical, near-value, slots and distance filters and a result count), lobby and member data, and chat. Steam's lobby data, member join/leave and chat broadcasts come back as `LobbyDataUpdate_t`, `LobbyChatUpdate_t` and `LobbyChatMsg_t`; `CreateLobby`, `JoinLobby` and `RequestLobbyList` finish as call results (`LobbyCreated_t`, `LobbyEnter_t`, `LobbyMatchList_t`), and a created lobby also posts `LobbyEnter_t`. Only the owner can change lobby data, type or member limit. Lobbies the game is in are left when it disconnects. `SetLobbyOwner`, `SetLobbyGameServer`, `SetLinkedLobby` (IPC 165-167) and `SetLobbyJoinable` work for the lobby's owner; a game server set on a lobby is announced once per change as `LobbyGameCreated_t`. Favorite and recent servers come from `serverbrowser_hist.vdf` in app 7's Cloud (IPC 168/169); changes need `--cloud-write on` and are undone locally when refused. Older interface versions and the server browser (`ISteamMatchmakingServers`) are not implemented yet.
+`SteamMatchMaking009` lobbies are real Steam lobbies: the daemon sends the CM matchmaking messages for create, join, leave, list (with string, numerical, near-value, slots and distance filters and a result count), lobby and member data, and chat. Steam's lobby data, member join/leave and chat broadcasts come back as `LobbyDataUpdate_t`, `LobbyChatUpdate_t` and `LobbyChatMsg_t`; `CreateLobby`, `JoinLobby` and `RequestLobbyList` finish as call results (`LobbyCreated_t`, `LobbyEnter_t`, `LobbyMatchList_t`), and a created lobby also posts `LobbyEnter_t`. Only the owner can change lobby data, type or member limit. Lobbies the game is in are left when it disconnects. `SetLobbyOwner`, `SetLobbyGameServer`, `SetLinkedLobby` (IPC 165-167) and `SetLobbyJoinable` work for the lobby's owner; a game server set on a lobby is announced once per change as `LobbyGameCreated_t`. Favorite and recent servers come from `serverbrowser_hist.vdf` in app 7's Cloud (IPC 168/169); changes need `--cloud-write on` and are undone locally when refused. Older interface versions are not implemented yet.
+
+## Server browser (`ISteamMatchmakingServers`)
+
+`SteamMatchMakingServers002` and `003` work. Every server is asked directly over UDP (Valve's A2S queries, 64 at a time, 2.5 s each), and the game's response objects are called on the thread that polls callbacks.
+
+| List | Where the servers come from |
+| --- | --- |
+| Internet, spectator | Steam's server directory through the daemon (IPC 215), at most 1000, with the game's filters |
+| Favorites, history | The same Cloud list as `ISteamMatchmaking` |
+| Friends | Servers of friends in the same game (IPC 216) |
+| LAN | A broadcast to ports 27015-27020 |
+
+`PingServer`, `PlayerDetails` and `ServerRules` query one server. The filters `gametagsand`, `gametagsnor`, `gamedataand`, `gamedatanor`, `notfull` and `hasplayers` are sent under the names Valve documents for its directory; favorites, history and friends lists ignore filters. `ServerFriends` always answers "failed", and `SteamMatchMakingServers001`, which has no request handles, stays a stub.
 
 ## Auth session tickets
 
