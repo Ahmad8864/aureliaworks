@@ -3,6 +3,8 @@
 #[macro_use]
 mod sret;
 
+mod account;
+mod activity;
 mod apps;
 mod auth_sessions;
 mod auth_tickets;
@@ -11,7 +13,9 @@ mod client;
 mod client_only;
 pub mod cloud;
 pub mod exports;
+mod favorites;
 mod friends;
+mod game_calls;
 mod global_stats;
 mod guard;
 mod host_path;

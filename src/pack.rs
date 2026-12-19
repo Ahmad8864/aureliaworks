@@ -39,6 +39,10 @@ impl Packed {
         self.u8(u8::from(v))
     }
 
+    pub fn u16(self, v: u16) -> Self {
+        self.field(&v.to_le_bytes(), 2)
+    }
+
     pub fn u32(self, v: u32) -> Self {
         self.field(&v.to_le_bytes(), 4)
     }

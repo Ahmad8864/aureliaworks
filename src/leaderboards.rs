@@ -7,6 +7,7 @@ use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 
 use aureliaworks_abi::{HSteamPipe, HSteamUser, SteamApiCall};
 
+use crate::game_calls;
 use crate::global_stats::failure;
 use crate::ipc::{self, Daemon, Fields, cmd};
 use crate::licensing::eresult;
@@ -17,6 +18,8 @@ pub mod callback {
     pub const FIND_RESULT: i32 = 1104;
     pub const SCORES_DOWNLOADED: i32 = 1105;
     pub const SCORE_UPLOADED: i32 = 1106;
+    pub const CURRENT_PLAYERS: i32 = 1107;
+    pub const UGC_SET: i32 = 1111;
 }
 
 /// `ELeaderboardDataRequest` for users.
@@ -308,6 +311,50 @@ pub fn upload(
     ipc::api_call(pipe, user, cmd::LEADERBOARD_UPLOAD, &body, callback, build)
 }
 
+/// `LeaderboardUGCSet_t` bytes.
+fn ugc_set_bytes(result: i32, board: u64) -> Vec<u8> {
+    Packed::new().i32(result).u64(board).finish()
+}
+
+/// Attaches shared UGC to our entry.
+pub fn attach_ugc(pipe: HSteamPipe, user: HSteamUser, board: u64, ugc: u64) -> SteamApiCall {
+    let id = i32::try_from(board).unwrap_or(0);
+    let mut body = id.to_le_bytes().to_vec();
+    body.extend_from_slice(&ugc.to_le_bytes());
+    game_calls::api_call(
+        pipe,
+        user,
+        game_calls::cmd::ATTACH_UGC,
+        &body,
+        callback::UGC_SET,
+        move |result, _| ugc_set_bytes(result, board),
+    )
+}
+
+/// `NumberOfCurrentPlayers_t` bytes.
+fn players_bytes(result: i32, body: &[u8]) -> Vec<u8> {
+    let count = Fields::new(body)
+        .u64()
+        .and_then(|n| i32::try_from(n).ok())
+        .filter(|_| result == eresult::OK);
+    Packed::new()
+        .bool(count.is_some())
+        .i32(count.unwrap_or(0))
+        .finish()
+}
+
+/// Players in the game now.
+pub fn player_count(pipe: HSteamPipe, user: HSteamUser) -> SteamApiCall {
+    game_calls::api_call(
+        pipe,
+        user,
+        game_calls::cmd::PLAYER_COUNT,
+        &[],
+        callback::CURRENT_PLAYERS,
+        players_bytes,
+    )
+}
+
 /// A found board's facts.
 pub fn board(handle: u64) -> Option<Board> {
     with(|b| b.boards.get(&handle).cloned())
@@ -391,6 +438,19 @@ mod tests {
         let mut refused = up.unwrap();
         refused.result = 2;
         assert_eq!(uploaded_bytes(77, 500, Some(refused))[0], 0);
+    }
+
+    #[test]
+    fn ugc_and_player_callbacks() {
+        let set = ugc_set_bytes(1, 77);
+        assert_eq!(set[..4], 1i32.to_le_bytes());
+        assert_eq!(set[set.len() - 8..], 77u64.to_le_bytes());
+        assert_eq!(set.len(), crate::pack::by_os(12, 16));
+        let body = 1234u64.to_le_bytes();
+        let players = players_bytes(eresult::OK, &body);
+        assert_eq!(players.len(), 8);
+        assert_eq!((players[0], &players[4..]), (1, &1234i32.to_le_bytes()[..]));
+        assert_eq!(players_bytes(2, &body), vec![0; 8]);
     }
 
     #[test]

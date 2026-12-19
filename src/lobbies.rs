@@ -12,7 +12,7 @@ use aureliaworks_abi::{API_CALL_INVALID, HSteamPipe, HSteamUser, SteamApiCall};
 use crate::ipc::{self, Fields, put_blob};
 use crate::pack::Packed;
 use crate::state::state;
-use crate::{licensing, log};
+use crate::{game_calls, licensing, log};
 
 /// Lobby commands; 60-69 reserved.
 pub mod cmd {
@@ -31,6 +31,7 @@ pub mod push {
     pub const JOINED: u8 = 61;
     pub const LEFT: u8 = 62;
     pub const CHAT: u8 = 63;
+    pub const GAME_SERVER: u8 = 64;
 }
 
 /// Callback ids, probe-checked.
@@ -39,10 +40,13 @@ pub mod cb {
     pub const DATA_UPDATE: i32 = 505;
     pub const CHAT_UPDATE: i32 = 506;
     pub const CHAT_MSG: i32 = 507;
+    pub const GAME_CREATED: i32 = 509;
     pub const MATCH_LIST: i32 = 510;
     pub const CREATED: i32 = 513;
 }
 
+/// Lobby flag: nobody may join.
+pub const FLAG_LOCKED: i32 = 8;
 /// `EChatMemberStateChange` bits.
 pub const MEMBER_ENTERED: u32 = 1;
 pub const MEMBER_LEFT: u32 = 2;
@@ -158,6 +162,15 @@ struct Lobbies {
     list: Vec<u64>,
     known: HashMap<u64, Lobby>,
     joined: HashSet<u64>,
+    servers: HashMap<u64, GameServer>,
+}
+
+/// Game server set on a lobby.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct GameServer {
+    pub steam_id: u64,
+    pub ip: u32,
+    pub port: u16,
 }
 
 static LOBBIES: LazyLock<Mutex<Lobbies>> = LazyLock::new(Mutex::default);
@@ -215,6 +228,88 @@ pub fn lobby_created(eresult: i32, lobby: u64) -> Vec<u8> {
     Packed::new().i32(eresult).u64(lobby).finish()
 }
 
+pub fn game_created(lobby: u64, server: GameServer) -> Vec<u8> {
+    Packed::new()
+        .u64(lobby)
+        .u64(server.steam_id)
+        .u32(server.ip)
+        .u16(server.port)
+        .finish()
+}
+
+/// Keeps and announces a new server.
+fn server_set(lobby: u64, server: GameServer) {
+    let old = lobbies().servers.insert(lobby, server);
+    // Reply and push both land here.
+    if old != Some(server) {
+        post(cb::GAME_CREATED, &game_created(lobby, server));
+    }
+}
+
+/// Server of a lobby, if set.
+pub fn game_server(lobby: u64) -> Option<GameServer> {
+    lobbies().servers.get(&lobby).copied()
+}
+
+/// `SetLobbyGameServer`; members learn via Steam.
+pub fn set_game_server(pipe: HSteamPipe, user: HSteamUser, id: u64, server: GameServer) {
+    let mut body = id.to_le_bytes().to_vec();
+    body.extend_from_slice(&server.ip.to_le_bytes());
+    body.extend_from_slice(&u32::from(server.port).to_le_bytes());
+    body.extend_from_slice(&server.steam_id.to_le_bytes());
+    note_pipe(pipe);
+    game_calls::send(
+        pipe,
+        user,
+        game_calls::cmd::LOBBY_SERVER,
+        &body,
+        move |r, _| {
+            if r == OK {
+                server_set(id, server);
+            }
+        },
+    );
+}
+
+/// Hands our lobby to a member.
+pub fn set_owner(pipe: HSteamPipe, user: HSteamUser, id: u64, owner: u64) -> bool {
+    let me = licensing::steam_id();
+    let allowed = joined(id)
+        .is_some_and(|l| me != 0 && l.owner == me && l.members.iter().any(|m| m.steam_id == owner));
+    if !allowed {
+        return false;
+    }
+    let mut body = id.to_le_bytes().to_vec();
+    body.extend_from_slice(&owner.to_le_bytes());
+    note_pipe(pipe);
+    game_calls::send(
+        pipe,
+        user,
+        game_calls::cmd::LOBBY_OWNER,
+        &body,
+        move |r, _| {
+            if r != OK {
+                return;
+            }
+            if let Some(lobby) = lobbies().known.get_mut(&id) {
+                lobby.owner = owner;
+            }
+            post(cb::DATA_UPDATE, &data_update(id, id, true));
+        },
+    )
+}
+
+/// Links a dependent lobby to ours.
+pub fn link(pipe: HSteamPipe, user: HSteamUser, id: u64, other: u64) -> bool {
+    let me = licensing::steam_id();
+    if !joined(id).is_some_and(|l| me != 0 && l.owner == me) {
+        return false;
+    }
+    let mut body = id.to_le_bytes().to_vec();
+    body.extend_from_slice(&other.to_le_bytes());
+    game_calls::send(pipe, user, game_calls::cmd::LOBBY_LINK, &body, |_, _| {})
+}
+
 /// Daemon push into state and callbacks.
 pub fn on_push(kind: u8, body: &[u8]) {
     crate::guard::guard("lobby push", (), || {
@@ -266,6 +361,14 @@ pub fn on_push(kind: u8, body: &[u8]) {
                 };
                 let index = u32::try_from(index).unwrap_or(u32::MAX);
                 post(cb::CHAT_MSG, &chat_msg(id, sender, index));
+            }
+            push::GAME_SERVER => {
+                let fields = (f.u64(), f.u64(), f.u32(), f.u32());
+                let (Some(id), Some(steam_id), Some(ip), Some(port)) = fields else {
+                    return;
+                };
+                let port = u16::try_from(port).unwrap_or(0);
+                server_set(id, GameServer { steam_id, ip, port });
             }
             _ => log::line(&format!("unknown lobby push {kind}")),
         }
@@ -398,7 +501,11 @@ pub fn join(pipe: HSteamPipe, user: HSteamUser, id: u64) -> SteamApiCall {
 
 /// Leaves; Steam answer not awaited.
 pub fn leave(pipe: HSteamPipe, user: HSteamUser, id: u64) {
-    let was_in = lobbies().joined.remove(&id);
+    let was_in = {
+        let mut l = lobbies();
+        l.servers.remove(&id);
+        l.joined.remove(&id)
+    };
     if was_in && let Some(daemon) = ipc::current() {
         daemon.request_async(pipe, user, cmd::LEAVE, &id.to_le_bytes(), |_| {});
     }

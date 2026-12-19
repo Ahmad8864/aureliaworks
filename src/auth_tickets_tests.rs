@@ -155,9 +155,38 @@ fn slots_resolve_in_every_user_table() {
             "GetAuthTicketForWebApi",
         ] {
             if names.contains(&name) {
-                assert!(method(name).is_some(), "{version}::{name}");
+                assert!(method(version, name).is_some(), "{version}::{name}");
             }
         }
     }
-    assert!(method("BLoggedOn").is_none());
+    assert!(method("SteamUser023", "BLoggedOn").is_none());
+}
+
+#[test]
+fn old_connections_replace_and_stay_bounded() {
+    let mut list = VecDeque::new();
+    assert!(note_connection(&mut list, (1, 2), 10).is_empty());
+    assert_eq!(note_connection(&mut list, (1, 2), 11), [10]);
+    for i in 0..MAX_CONNECTIONS as u32 - 1 {
+        assert!(note_connection(&mut list, (9, i as u16), 100 + i).is_empty());
+    }
+    assert_eq!(note_connection(&mut list, (8, 8), 12), [11]);
+    assert_eq!(end_connection(&mut list, (8, 8)), [12]);
+    assert!(end_connection(&mut list, (8, 8)).is_empty());
+}
+
+#[test]
+fn no_daemon_gives_no_connection_blob() {
+    let this = std::ptr::null_mut();
+    let mut buf = [0u8; 64];
+    let out = buf.as_mut_ptr().cast();
+    assert_eq!(initiate_connection(this, out, 64, SID, 1, 2, true), 0);
+    assert_eq!(
+        initiate_connection_v009(this, out, 64, SID, 480, 1, 2, true),
+        0
+    );
+    terminate_connection(this, 1, 2);
+    let old = method("SteamUser009", "InitiateGameConnection").unwrap();
+    let new = method("SteamUser023", "InitiateGameConnection").unwrap();
+    assert_ne!(old as usize, new as usize);
 }

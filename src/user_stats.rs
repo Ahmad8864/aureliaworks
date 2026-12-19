@@ -400,6 +400,20 @@ extern "C" fn upload_leaderboard_score(
     })
 }
 
+extern "C" fn attach_leaderboard_ugc(this: *mut Iface, board: u64, ugc: u64) -> SteamApiCall {
+    guard("AttachLeaderboardUGC", 0, || {
+        let (pipe, user) = pipe_user(this);
+        leaderboards::attach_ugc(pipe, user, board, ugc)
+    })
+}
+
+extern "C" fn number_of_current_players(this: *mut Iface) -> SteamApiCall {
+    guard("GetNumberOfCurrentPlayers", 0, || {
+        let (pipe, user) = pipe_user(this);
+        leaderboards::player_count(pipe, user)
+    })
+}
+
 /// Version 005: no upload method.
 extern "C" fn upload_leaderboard_score_v005(
     this: *mut Iface,
@@ -616,6 +630,8 @@ pub fn method(version: &str, name: &str) -> Option<Slot> {
         "GetUserAchievement" => get_user_achievement as Slot,
         "GetUserAchievementAndUnlockTime" => get_user_achievement_and_unlock_time as Slot,
         "ResetAllStats" => reset_all_stats as Slot,
+        "AttachLeaderboardUGC" => attach_leaderboard_ugc as Slot,
+        "GetNumberOfCurrentPlayers" => number_of_current_players as Slot,
         _ => return None,
     };
     Some(slot)

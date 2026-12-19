@@ -104,12 +104,13 @@ fn implemented(version: &str, method: &str) -> Option<Slot> {
     if version.starts_with("SteamClient") {
         client::method(method)
     } else if version.starts_with("SteamUtils") {
-        utils::method(method)
+        utils::method(version, method)
     } else if version.starts_with("SteamFriends") {
         friends::method(version, method)
     } else if version.starts_with("SteamUser") {
         user::method(method)
-            .or_else(|| auth_tickets::method(method))
+            .or_else(|| auth_tickets::method(version, method))
+            .or_else(|| crate::account::method(method))
             .or_else(|| auth_sessions::method(method))
     } else if version.starts_with("STEAMAPPS_INTERFACE_VERSION") {
         apps::method(version, method)

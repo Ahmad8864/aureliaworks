@@ -4,9 +4,10 @@ use std::ffi::{c_char, c_int, c_void};
 
 use aureliaworks_abi::{Slot, SteamApiCall};
 
+use crate::favorites::{self, Server};
 use crate::guard::guard;
 use crate::iface::{Iface, c_str, pipe_user};
-use crate::lobbies::{self, filter};
+use crate::lobbies::{self, GameServer, filter};
 use crate::stubs::SteamIdRet;
 
 fn sid(id: u64) -> SteamIdRet {
@@ -282,6 +283,153 @@ extern "C" fn owner(_: *mut Iface, lobby: u64) -> SteamIdRet {
     })
 }
 
+extern "C" fn set_owner(this: *mut Iface, lobby: u64, owner: u64) -> bool {
+    guard("SetLobbyOwner", false, || {
+        let (pipe, user) = pipe_user(this);
+        lobbies::set_owner(pipe, user, lobby, owner)
+    })
+}
+
+extern "C" fn set_linked(this: *mut Iface, lobby: u64, other: u64) -> bool {
+    guard("SetLinkedLobby", false, || {
+        let (pipe, user) = pipe_user(this);
+        lobbies::link(pipe, user, lobby, other)
+    })
+}
+
+extern "C" fn set_joinable(this: *mut Iface, lobby: u64, joinable: bool) -> bool {
+    guard("SetLobbyJoinable", false, || {
+        let (pipe, user) = pipe_user(this);
+        lobbies::edit_lobby(pipe, user, lobby, |l| {
+            if joinable {
+                l.flags &= !lobbies::FLAG_LOCKED;
+            } else {
+                l.flags |= lobbies::FLAG_LOCKED;
+            }
+        })
+    })
+}
+
+extern "C" fn set_game_server(this: *mut Iface, lobby: u64, ip: u32, port: u16, server: u64) {
+    guard("SetLobbyGameServer", (), || {
+        let (pipe, user) = pipe_user(this);
+        let server = GameServer {
+            steam_id: server,
+            ip,
+            port,
+        };
+        lobbies::set_game_server(pipe, user, lobby, server);
+    })
+}
+
+/// Writes through a nullable pointer.
+fn put<T>(out: *mut T, value: T) {
+    if !out.is_null() {
+        // SAFETY: caller passes valid pointers.
+        unsafe { out.write_unaligned(value) };
+    }
+}
+
+extern "C" fn get_game_server(
+    _: *mut Iface,
+    lobby: u64,
+    ip: *mut u32,
+    port: *mut u16,
+    server: *mut u64,
+) -> bool {
+    guard("GetLobbyGameServer", false, || {
+        let Some(set) = lobbies::game_server(lobby) else {
+            return false;
+        };
+        put(ip, set.ip);
+        put(port, set.port);
+        put(server, set.steam_id);
+        true
+    })
+}
+
+/// Steam ignores this filter too.
+extern "C" fn compatible_members(_: *mut Iface, _lobby: u64) {}
+
+extern "C" fn favorite_count(this: *mut Iface) -> c_int {
+    guard("GetFavoriteGameCount", 0, || {
+        let (pipe, user) = pipe_user(this);
+        c_int::try_from(favorites::list(pipe, user).len()).unwrap_or(0)
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+extern "C" fn favorite(
+    this: *mut Iface,
+    index: c_int,
+    app: *mut u32,
+    ip: *mut u32,
+    conn_port: *mut u16,
+    query_port: *mut u16,
+    flags: *mut u32,
+    last_played: *mut u32,
+) -> bool {
+    guard("GetFavoriteGame", false, || {
+        let (pipe, user) = pipe_user(this);
+        let list = favorites::list(pipe, user);
+        let Some(s) = usize::try_from(index).ok().and_then(|i| list.get(i)) else {
+            return false;
+        };
+        put(app, s.app);
+        put(ip, s.ip);
+        put(conn_port, s.conn_port);
+        put(query_port, s.query_port);
+        put(flags, s.flags);
+        put(last_played, s.last_played);
+        true
+    })
+}
+
+extern "C" fn add_favorite(
+    this: *mut Iface,
+    app: u32,
+    ip: u32,
+    conn_port: u16,
+    query_port: u16,
+    flags: u32,
+    last_played: u32,
+) -> c_int {
+    guard("AddFavoriteGame", -1, || {
+        let (pipe, user) = pipe_user(this);
+        let server = Server {
+            app,
+            ip,
+            conn_port,
+            query_port,
+            flags,
+            last_played,
+        };
+        favorites::add_server(pipe, user, server)
+    })
+}
+
+extern "C" fn remove_favorite(
+    this: *mut Iface,
+    app: u32,
+    ip: u32,
+    conn_port: u16,
+    query_port: u16,
+    flags: u32,
+) -> bool {
+    guard("RemoveFavoriteGame", false, || {
+        let (pipe, user) = pipe_user(this);
+        let server = Server {
+            app,
+            ip,
+            conn_port,
+            query_port,
+            flags,
+            last_played: 0,
+        };
+        favorites::remove_server(pipe, user, server)
+    })
+}
+
 /// Implemented matchmaking slot by name.
 pub fn method(name: &str) -> Option<Slot> {
     let slot = match name {
@@ -314,6 +462,16 @@ pub fn method(name: &str) -> Option<Slot> {
         "GetLobbyMemberLimit" => member_limit as Slot,
         "SetLobbyType" => set_type as Slot,
         "GetLobbyOwner" => sret_slot!(owner, SteamIdRet, lobby: u64),
+        "SetLobbyOwner" => set_owner as Slot,
+        "SetLinkedLobby" => set_linked as Slot,
+        "SetLobbyJoinable" => set_joinable as Slot,
+        "SetLobbyGameServer" => set_game_server as Slot,
+        "GetLobbyGameServer" => get_game_server as Slot,
+        "AddRequestLobbyListCompatibleMembersFilter" => compatible_members as Slot,
+        "GetFavoriteGameCount" => favorite_count as Slot,
+        "GetFavoriteGame" => favorite as Slot,
+        "AddFavoriteGame" => add_favorite as Slot,
+        "RemoveFavoriteGame" => remove_favorite as Slot,
         "InviteUserToLobby" => crate::invites::lobby_slot(),
         _ => return None,
     };

@@ -132,3 +132,36 @@ fn filters_reset_after_request() {
     assert_eq!(call, API_CALL_INVALID);
     assert!(lobbies().filters.is_empty());
 }
+
+#[test]
+fn game_server_is_announced_once() {
+    let _lock = PIPE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let pipe = state().create_pipe();
+    state().connect_user(pipe);
+    note_pipe(pipe);
+    let mut body = 7001u64.to_le_bytes().to_vec();
+    body.extend_from_slice(&90u64.to_le_bytes());
+    body.extend_from_slice(&0x7F00_0001u32.to_le_bytes());
+    body.extend_from_slice(&27015u32.to_le_bytes());
+    assert_eq!(game_server(7001), None);
+    on_push(push::GAME_SERVER, &body);
+    on_push(push::GAME_SERVER, &body);
+    let server = GameServer {
+        steam_id: 90,
+        ip: 0x7F00_0001,
+        port: 27015,
+    };
+    assert_eq!(game_server(7001), Some(server));
+    let posted = drain(pipe);
+    assert_eq!(posted, [(cb::GAME_CREATED, game_created(7001, server))]);
+    let bytes = &posted[0].1;
+    assert_eq!(bytes.len(), 24);
+    assert_eq!(&bytes[8..16], &90u64.to_le_bytes());
+    assert_eq!(&bytes[20..22], &27015u16.to_le_bytes());
+}
+
+#[test]
+fn only_owners_change_ownership() {
+    assert!(!set_owner(0, 0, 7002, 5));
+    assert!(!link(0, 0, 7002, 5));
+}

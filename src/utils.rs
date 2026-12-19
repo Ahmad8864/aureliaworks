@@ -5,9 +5,9 @@ use std::ffi::{c_char, c_void};
 use aureliaworks_abi::{Slot, SteamApiCall};
 
 use crate::guard::guard;
-use crate::iface::{Iface, pipe_user};
-use crate::licensing;
+use crate::iface::{self, Iface, pipe_user};
 use crate::state::{self, Fetch, state};
+use crate::{activity, licensing};
 
 fn pipe_of(this: *const Iface) -> i32 {
     if this.is_null() {
@@ -182,8 +182,80 @@ extern "C" fn running_on_steam_hardware(_this: *mut Iface) -> i32 {
     0
 }
 
+extern "C" fn seconds_since_app_active(_this: *mut Iface) -> u32 {
+    guard("GetSecondsSinceAppActive", 0, activity::app_idle)
+}
+
+extern "C" fn seconds_since_computer_active(_this: *mut Iface) -> u32 {
+    guard("GetSecondsSinceComputerActive", 0, activity::computer_idle)
+}
+
+extern "C" fn battery_power(_this: *mut Iface) -> u8 {
+    guard(
+        "GetCurrentBatteryPower",
+        activity::ON_MAINS,
+        activity::battery,
+    )
+}
+
+/// `CheckFileSignature_t` callback ID.
+const CHECK_SIGNATURE: i32 = 705;
+/// `k_ECheckFileSignatureNoSignaturesFoundForThisApp`.
+const NO_SIGNATURES: i32 = 3;
+
+extern "C" fn check_file_signature(this: *mut Iface, _name: *const c_char) -> SteamApiCall {
+    guard("CheckFileSignature", 0, || {
+        let mut s = state();
+        let call = s.start_call(pipe_of(this));
+        if call != 0 {
+            s.finish_call(call, CHECK_SIGNATURE, &NO_SIGNATURES.to_le_bytes(), false);
+        }
+        call
+    })
+}
+
+extern "C" fn init_filter_text(_this: *mut Iface, _options: u32) -> bool {
+    true
+}
+
+/// Copies text through; nothing filtered.
+fn pass_text(input: *const c_char, out: *mut c_char, cap: u32) -> i32 {
+    // SAFETY: caller passes a C string.
+    let text = unsafe { iface::c_str(input) }.unwrap_or_default();
+    let cap = usize::try_from(cap).unwrap_or(0);
+    // SAFETY: caller passes `cap` bytes.
+    unsafe { licensing::copy_c_string(&text, out, cap) };
+    0
+}
+
+extern "C" fn filter_text(
+    _this: *mut Iface,
+    _context: i32,
+    _source: u64,
+    input: *const c_char,
+    out: *mut c_char,
+    cap: u32,
+) -> i32 {
+    guard("FilterText", 0, || pass_text(input, out, cap))
+}
+
+extern "C" fn filter_text_v009(
+    _this: *mut Iface,
+    out: *mut c_char,
+    cap: u32,
+    input: *const c_char,
+    _legal_only: bool,
+) -> i32 {
+    guard("FilterText", 0, || pass_text(input, out, cap))
+}
+
+/// The DLL only runs in Wine.
+extern "C" fn running_under_proton(_this: *mut Iface) -> bool {
+    cfg!(windows)
+}
+
 /// Implemented utils slot by name.
-pub fn method(name: &str) -> Option<Slot> {
+pub fn method(version: &str, name: &str) -> Option<Slot> {
     let slot = match name {
         "IsAPICallCompleted" => is_api_call_completed as Slot,
         "GetAPICallFailureReason" => get_api_call_failure_reason as Slot,
@@ -199,6 +271,14 @@ pub fn method(name: &str) -> Option<Slot> {
         "IsSteamRunningOnSteamDeck" => is_running_on_steam_deck as Slot,
         "IsSteamInBigPictureMode" => is_in_big_picture_mode as Slot,
         "RunFrame" => run_frame as Slot,
+        "GetSecondsSinceAppActive" => seconds_since_app_active as Slot,
+        "GetSecondsSinceComputerActive" => seconds_since_computer_active as Slot,
+        "GetCurrentBatteryPower" => battery_power as Slot,
+        "CheckFileSignature" => check_file_signature as Slot,
+        "InitFilterText" => init_filter_text as Slot,
+        "FilterText" if version == "SteamUtils009" => filter_text_v009 as Slot,
+        "FilterText" => filter_text as Slot,
+        "IsRunningUnderProton" => running_under_proton as Slot,
         "IsRunningOnSteamHardware" => running_on_steam_hardware as Slot,
         _ => return None,
     };
@@ -208,7 +288,6 @@ pub fn method(name: &str) -> Option<Slot> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::iface;
     use aureliaworks_abi::slots;
 
     type Completed = extern "C" fn(*mut Iface, SteamApiCall, *mut bool) -> bool;
@@ -226,21 +305,34 @@ mod tests {
         for v in ["SteamUtils002", "SteamUtils007", "SteamUtils011"] {
             assert!(slots(v).unwrap().contains(&"GetConnectedUniverse"));
         }
-        assert!(method("GetConnectedUniverse").is_some());
+        assert!(method("SteamUtils011", "GetConnectedUniverse").is_some());
         assert!(
             slots("SteamUtils011")
                 .unwrap()
                 .contains(&"IsRunningOnSteamHardware")
         );
-        assert!(method("IsRunningOnSteamHardware").is_some());
+        assert!(method("SteamUtils011", "IsRunningOnSteamHardware").is_some());
         for name in [
             "IsSteamRunningOnSteamDeck",
             "IsSteamInBigPictureMode",
             "RunFrame",
         ] {
             assert!(slots("SteamUtils010").unwrap().contains(&name));
-            assert!(method(name).is_some(), "{name}");
+            assert!(method("SteamUtils010", name).is_some(), "{name}");
         }
+    }
+
+    #[test]
+    fn text_passes_unfiltered() {
+        let this = std::ptr::null_mut();
+        let mut out = [1 as c_char; 8];
+        let text = c"hello";
+        let n = filter_text(this, 0, 0, text.as_ptr(), out.as_mut_ptr(), 8);
+        // SAFETY: the copy is terminated.
+        let read = |out: &[c_char]| unsafe { std::ffi::CStr::from_ptr(out.as_ptr()) }.to_owned();
+        assert_eq!((n, read(&out).as_c_str()), (0, text));
+        let n = filter_text_v009(this, out.as_mut_ptr(), 4, text.as_ptr(), false);
+        assert_eq!((n, read(&out).as_c_str()), (0, c"hel"));
     }
 
     #[test]

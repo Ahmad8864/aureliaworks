@@ -1,6 +1,6 @@
 //! `ISteamUser` auth session tickets.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::ffi::{c_char, c_int, c_void};
 use std::sync::{LazyLock, Mutex, MutexGuard};
 
@@ -181,6 +181,97 @@ extern "C" fn cancel_auth_ticket(this: *mut Iface, handle: u32) {
     })
 }
 
+/// Most old-style connections kept.
+const MAX_CONNECTIONS: usize = 16;
+
+/// Server address and its ticket.
+type Connection = ((u32, u16), u32);
+
+static CONNECTIONS: Mutex<VecDeque<Connection>> = Mutex::new(VecDeque::new());
+
+fn connections() -> MutexGuard<'static, VecDeque<Connection>> {
+    CONNECTIONS.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Notes a connection; returns dropped tickets.
+fn note_connection(list: &mut VecDeque<Connection>, server: (u32, u16), handle: u32) -> Vec<u32> {
+    let mut dropped = end_connection(list, server);
+    list.push_back((server, handle));
+    while list.len() > MAX_CONNECTIONS {
+        dropped.extend(list.pop_front().map(|c| c.1));
+    }
+    dropped
+}
+
+/// Forgets a server; returns its tickets.
+fn end_connection(list: &mut VecDeque<Connection>, server: (u32, u16)) -> Vec<u32> {
+    let (gone, kept) = list.drain(..).partition(|c| c.0 == server);
+    *list = kept;
+    let gone: VecDeque<Connection> = gone;
+    gone.into_iter().map(|c| c.1).collect()
+}
+
+/// Old auth path: a session ticket.
+extern "C" fn initiate_connection(
+    this: *mut Iface,
+    out: *mut c_void,
+    max: c_int,
+    _server: u64,
+    ip: u32,
+    port: u16,
+    _secure: bool,
+) -> c_int {
+    guard("InitiateGameConnection", 0, || {
+        let (pipe, user) = pipe_user(this);
+        let cap = usize::try_from(max).unwrap_or(0);
+        let reply = ipc::create_auth_ticket(pipe, user, None, false);
+        note("InitiateGameConnection", &reply);
+        let (handle, result) = outcome(&reply, |len| !out.is_null() && len <= cap);
+        log::ticket(
+            log::ticket_kind::AUTH_SESSION,
+            &log::eresult_outcome(result),
+        );
+        let Ok(t) = &reply else { return 0 };
+        if handle == INVALID_TICKET {
+            drop_ticket(pipe, user, t.handle);
+            return 0;
+        }
+        // SAFETY: `cap` bytes are writable.
+        unsafe { std::ptr::copy_nonoverlapping(t.ticket.as_ptr(), out.cast(), t.ticket.len()) };
+        tickets().insert(handle, pipe);
+        let dropped = note_connection(&mut connections(), (ip, port), handle);
+        for old in dropped {
+            drop_ticket(pipe, user, old);
+        }
+        c_int::try_from(t.ticket.len()).unwrap_or(0)
+    })
+}
+
+/// Version 009 also names the game.
+#[allow(clippy::too_many_arguments)]
+extern "C" fn initiate_connection_v009(
+    this: *mut Iface,
+    out: *mut c_void,
+    max: c_int,
+    server: u64,
+    _game: u64,
+    ip: u32,
+    port: u16,
+    secure: bool,
+) -> c_int {
+    initiate_connection(this, out, max, server, ip, port, secure)
+}
+
+extern "C" fn terminate_connection(this: *mut Iface, ip: u32, port: u16) {
+    guard("TerminateGameConnection", (), || {
+        let (pipe, user) = pipe_user(this);
+        let dropped = end_connection(&mut connections(), (ip, port));
+        for old in dropped {
+            drop_ticket(pipe, user, old);
+        }
+    })
+}
+
 /// Queue callbacks for daemon verdicts.
 pub fn deliver(pushes: &[Push]) {
     for push in pushes {
@@ -203,11 +294,19 @@ pub fn deliver(pushes: &[Push]) {
 }
 
 /// Implemented ticket slot by name.
-pub fn method(name: &str) -> Option<Slot> {
+pub fn method(version: &str, name: &str) -> Option<Slot> {
     let slot = match name {
         "GetAuthSessionTicket" => get_auth_session_ticket as Slot,
         "GetAuthTicketForWebApi" => get_auth_ticket_for_web_api as Slot,
         "CancelAuthTicket" => cancel_auth_ticket as Slot,
+        "InitiateGameConnection" => {
+            if version == "SteamUser009" {
+                initiate_connection_v009 as Slot
+            } else {
+                initiate_connection as Slot
+            }
+        }
+        "TerminateGameConnection" => terminate_connection as Slot,
         _ => return None,
     };
     Some(slot)
