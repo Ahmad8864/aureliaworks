@@ -78,6 +78,11 @@ fn implemented(version: &str, method: &str) -> Option<Slot> {
     } else if version.starts_with("STEAMHTTP_INTERFACE_VERSION") {
         crate::http::method(method)
     } else if version.starts_with("STEAMUGC_INTERFACE_VERSION") {
+        // Struct layouts unverified for these.
+        let unverified = ["001", "002", "003", "011", "019"];
+        if unverified.iter().any(|v| version.ends_with(v)) {
+            return None;
+        }
         ugc::method(version, method)
     } else if matches!(
         version,
@@ -338,7 +343,7 @@ mod tests {
                 checked += 1;
             }
         }
-        assert!(checked >= 50, "{checked}");
+        assert!(checked >= 30, "{checked}");
     }
 
     #[test]
