@@ -105,5 +105,6 @@ Every declaration in the `aureliaworks-abi` crate (`abi/src/lib.rs`) is written 
 | `ClanOfficerListResponse_t` (335, 16 bytes), `DownloadClanActivityCountsResult_t` (341, 1 byte), `SetPersonaNameResponse_t` (347, 8 bytes), `EquippedProfileItems_t` (351, 20 bytes) | A C++ probe with `sizeof`/`offsetof` against gbe_fork `sdk/steam` headers, `g++` and `g++ -m32` |
 | Keys of `coplay_<id>.vdf` (`coplay`, `steamID`, `gameID`, `playTime`) | Aurelia-Plus `aurelia/src/bridge/social.rs`, format facts only; not compared with a file written by Steam |
 | `SteamServersConnected_t` (101, 1 byte), `SteamServerConnectFailure_t` (102, 8 bytes: `EResult` 0, retrying 4), `SteamServersDisconnected_t` (103, 4 bytes) | A C++ probe with `sizeof`/`offsetof` against gbe_fork `sdk/steam` headers, `g++` and `g++ -m32` |
+| `ScreenshotReady_t` (2301, 8 bytes: handle 0, `EResult` 4), `ScreenshotRequested_t` (2302, 1 byte) | A C++ probe with `sizeof`/`offsetof` against gbe_fork `sdk/steam` headers, `g++` and `g++ -m32` |
 
 When adding an interface, add a row here.

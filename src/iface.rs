@@ -124,6 +124,8 @@ fn implemented(version: &str, method: &str) -> Option<Slot> {
         matchmaking::method(method)
     } else if version.starts_with("STEAMUSERSTATS_INTERFACE_VERSION") {
         user_stats::method(version, method)
+    } else if version.starts_with("STEAMSCREENSHOTS_INTERFACE_VERSION") {
+        crate::screenshots::method(method)
     } else if version.starts_with("SteamParties") {
         crate::parties::method(method)
     } else if version.starts_with("STEAMHTTP_INTERFACE_VERSION") {

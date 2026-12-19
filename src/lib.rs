@@ -43,6 +43,7 @@ mod published_files;
 mod pushes;
 mod remote_saves;
 mod remote_storage;
+mod screenshots;
 mod session_link;
 mod shared_files;
 pub mod state;
