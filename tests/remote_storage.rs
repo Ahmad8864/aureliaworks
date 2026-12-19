@@ -162,8 +162,14 @@ fn game_writes_lists_and_reads_cloud_files() {
     assert!(unsafe { quota12(this12, &mut t32, &mut f32_) });
     assert_eq!((t32, f32_), (1_000, 986));
 
-    // Deletes would not reach Steam.
-    assert!(!unsafe { storage.slot::<NameFn>("FileDelete")(this, name.as_ptr()) });
-    assert!(remote.join("saves/slot1.sav").exists());
+    let delete = storage.slot::<NameFn>("FileDelete");
+    assert!(!unsafe { delete(this, escape.as_ptr()) });
+    assert!(unsafe { delete(this, name.as_ptr()) });
+    assert!(!remote.join("saves/slot1.sav").exists());
+    assert!(!unsafe { delete(this, name.as_ptr()) }, "already gone");
+    // Forgotten files would upload again.
+    let forget = storage.slot::<NameFn>("FileForget");
+    assert!(!unsafe { forget(this, c"from_cloud.cfg".as_ptr()) });
+    assert!(remote.join("from_cloud.cfg").exists());
     let _ = std::fs::remove_dir_all(&tmp);
 }
