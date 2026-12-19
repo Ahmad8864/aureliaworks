@@ -97,8 +97,8 @@ mod imp {
 
     /// GNS messages object, else null.
     fn messages(this: *mut Iface) -> *mut c_void {
-        let (pipe, _) = pipe_user(this);
-        let msgs = networking::object(networking::MESSAGES, pipe);
+        let (pipe, user) = pipe_user(this);
+        let msgs = networking::object(networking::MESSAGES, pipe, user);
         if !msgs.is_null() {
             // SAFETY: plain flag set.
             unsafe { aurelia_p2p_enable() };
@@ -206,7 +206,42 @@ mod imp {
         })
     }
 
-    pub fn method(name: &str) -> Option<Slot> {
+    // Version 003 has no channels.
+
+    extern "C" fn send_p2p_packet_003(
+        this: *mut Iface,
+        peer: u64,
+        data: *const c_void,
+        len: u32,
+        send_type: i32,
+    ) -> bool {
+        send_p2p_packet(this, peer, data, len, send_type, 0)
+    }
+
+    extern "C" fn is_p2p_packet_available_003(this: *mut Iface, size: *mut u32) -> bool {
+        is_p2p_packet_available(this, size, 0)
+    }
+
+    extern "C" fn read_p2p_packet_003(
+        this: *mut Iface,
+        dest: *mut c_void,
+        cap: u32,
+        size: *mut u32,
+        peer: *mut u64,
+    ) -> bool {
+        read_p2p_packet(this, dest, cap, size, peer, 0)
+    }
+
+    pub fn method(version: &str, name: &str) -> Option<Slot> {
+        Some(match (version, name) {
+            ("SteamNetworking003", "SendP2PPacket") => send_p2p_packet_003 as Slot,
+            ("SteamNetworking003", "IsP2PPacketAvailable") => is_p2p_packet_available_003 as Slot,
+            ("SteamNetworking003", "ReadP2PPacket") => read_p2p_packet_003 as Slot,
+            _ => return current(name),
+        })
+    }
+
+    fn current(name: &str) -> Option<Slot> {
         Some(match name {
             "SendP2PPacket" => send_p2p_packet as Slot,
             "IsP2PPacketAvailable" => is_p2p_packet_available as Slot,
@@ -222,12 +257,12 @@ mod imp {
 }
 
 /// P2P methods; stubs without GNS.
-pub fn method(name: &str) -> Option<Slot> {
+pub fn method(version: &str, name: &str) -> Option<Slot> {
     #[cfg(gns)]
-    return imp::method(name);
+    return imp::method(version, name);
     #[cfg(not(gns))]
     {
-        let _ = name;
+        let _ = (version, name);
         None
     }
 }

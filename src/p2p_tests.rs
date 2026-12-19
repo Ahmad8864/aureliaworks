@@ -124,7 +124,7 @@ mod gns {
 
     #[test]
     fn empty_gns_session_has_nothing() {
-        let msgs = crate::networking::object_as(crate::networking::MESSAGES, 0, SID, 480);
+        let msgs = crate::networking::object_as(crate::networking::MESSAGES, 0, 0, SID, 480);
         assert!(!msgs.is_null());
         let mut size = 0u32;
         assert!(!unsafe { aurelia_p2p_available(msgs, 3, &mut size) });

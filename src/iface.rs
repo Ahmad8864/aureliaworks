@@ -118,8 +118,12 @@ fn implemented(version: &str, method: &str) -> Option<Slot> {
         apps::ticket_method(method)
     } else if version.starts_with("STEAMREMOTESTORAGE_INTERFACE_VERSION") {
         remote_storage::method(version, method)
-    } else if matches!(version, "SteamNetworking005" | "SteamNetworking006") {
-        crate::p2p::method(method)
+    } else if version.starts_with("SteamNetworkingSockets")
+        || version.starts_with("SteamNetworkingUtils")
+    {
+        crate::networking::method(version, method)
+    } else if family(version) == "SteamNetworking" {
+        crate::p2p::method(version, method)
     } else if version.starts_with("SteamMatchMakingServers") {
         crate::servers::method(method)
     } else if version == "SteamMatchMaking009" {
@@ -202,13 +206,17 @@ static REGISTRY: LazyLock<Mutex<Registry>> = LazyLock::new(Mutex::default);
 pub fn networking_warning(version: &str) -> Option<String> {
     let networking =
         version.starts_with("SteamNetworking") && !version.starts_with("SteamNetworkingUtils");
-    networking.then(|| {
-        format!(
-            "{}{version}: no Steam Datagram Relay, P2P only \
-             over direct or ICE paths, so its multiplayer may not connect",
-            log::marker::NETWORKING
-        )
-    })
+    let networking = networking && !crate::networking::serves(version);
+    networking.then(|| networking_line(version))
+}
+
+/// Log line Aurelia's parser reads.
+pub fn networking_line(version: &str) -> String {
+    format!(
+        "{}{version}: no Steam Datagram Relay, P2P only \
+         over direct or ICE paths, so its multiplayer may not connect",
+        log::marker::NETWORKING
+    )
 }
 
 /// Object for version, or null.
@@ -382,14 +390,13 @@ mod tests {
 
     #[test]
     fn networking_interfaces_warn() {
-        for version in [
-            "SteamNetworking006",
-            "SteamNetworkingSockets012",
-            "SteamNetworkingMessages002",
-        ] {
+        for version in ["SteamNetworking006", "SteamNetworkingSocketsSerialized003"] {
             let warning = networking_warning(version).expect(version);
             assert!(warning.contains(version));
             assert!(warning.contains("multiplayer may not connect"));
+        }
+        for version in ["SteamNetworkingSockets012", "SteamNetworkingMessages002"] {
+            assert_eq!(networking_warning(version).is_none(), cfg!(gns));
         }
         assert_eq!(networking_warning("SteamNetworkingUtils004"), None);
         assert_eq!(networking_warning("SteamUser021"), None);

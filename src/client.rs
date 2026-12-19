@@ -80,7 +80,7 @@ extern "C" fn get_interface(
             return std::ptr::null_mut();
         };
         if networking::serves(version) {
-            return networking::object(version, pipe);
+            return networking::object(version, pipe, user);
         }
         iface::object(version, pipe, user)
     })
@@ -99,6 +99,9 @@ extern "C" fn get_isteam_utils(
         if !state().has_pipe(pipe) {
             log::line(&format!("refused {version}: unknown pipe {pipe}"));
             return std::ptr::null_mut();
+        }
+        if networking::serves(&version) {
+            return networking::object(&version, pipe, 0);
         }
         iface::object(&version, pipe, 0)
     })

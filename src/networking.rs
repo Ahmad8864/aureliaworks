@@ -4,16 +4,52 @@
 
 use std::ffi::c_void;
 
-use aureliaworks_abi::HSteamPipe;
+use aureliaworks_abi::{HSteamPipe, HSteamUser, Slot};
 
-/// Versions served by embedded GNS.
-pub const SOCKETS: &str = "SteamNetworkingSockets012";
+/// Versions GNS implements itself.
+pub const SOCKETS: &str = "SteamNetworkingSockets013";
 pub const UTILS: &str = "SteamNetworkingUtils004";
 pub const MESSAGES: &str = "SteamNetworkingMessages002";
 
 /// Whether GNS owns this version.
 pub fn serves(version: &str) -> bool {
-    cfg!(gns) && matches!(version, SOCKETS | UTILS | MESSAGES)
+    cfg!(gns) && (is_native(version) || adapted(version).is_some())
+}
+
+/// GNS's own object fits.
+fn is_native(version: &str) -> bool {
+    matches!(version, SOCKETS | UTILS | MESSAGES)
+}
+
+/// Interface family of an older version.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Adapted {
+    Sockets(i32),
+    Utils,
+}
+
+/// Versions with another vtable layout.
+fn adapted(version: &str) -> Option<Adapted> {
+    if is_native(version) {
+        return None;
+    }
+    if let Some(number) = version.strip_prefix("SteamNetworkingSockets") {
+        return number.parse().ok().map(Adapted::Sockets);
+    }
+    version
+        .starts_with("SteamNetworkingUtils")
+        .then_some(Adapted::Utils)
+}
+
+/// Slot for an older version's method.
+pub fn method(version: &str, name: &str) -> Option<Slot> {
+    #[cfg(gns)]
+    return imp::method(adapted(version)?, name);
+    #[cfg(not(gns))]
+    {
+        let _ = (version, name);
+        None
+    }
 }
 
 #[cfg(gns)]
@@ -49,6 +85,21 @@ mod imp {
         fn aurelia_gns_configure(ice_enable: i32, stun: *const c_char) -> bool;
         fn aurelia_gns_add_ca_cert(base64: *const c_char, err: *mut c_char, err_len: i32) -> i32;
         fn aurelia_gns_require_signed_peers(on: bool);
+        fn aurelia_gns_sockets_method(version: i32, name: *const c_char) -> *const c_void;
+        fn aurelia_gns_utils_method(name: *const c_char) -> *const c_void;
+    }
+
+    /// Slot calling into GNS.
+    pub fn method(kind: Adapted, name: &str) -> Option<Slot> {
+        let name = std::ffi::CString::new(name).ok()?;
+        // SAFETY: lookup in static tables.
+        let slot = unsafe {
+            match kind {
+                Adapted::Sockets(number) => aurelia_gns_sockets_method(number, name.as_ptr()),
+                Adapted::Utils => aurelia_gns_utils_method(name.as_ptr()),
+            }
+        };
+        (!slot.is_null()).then_some(slot)
     }
 
     type Signal = extern "C" fn(u64, *const c_void, i32);
@@ -219,12 +270,12 @@ mod imp {
     }
 
     /// Interface object, or null.
-    pub fn object(version: &str, pipe: HSteamPipe) -> *mut c_void {
+    pub fn object(version: &str, pipe: HSteamPipe, user: HSteamUser) -> *mut c_void {
         let Some(daemon) = ipc::current() else {
             log::line(&format!("refused {version}: no daemon session"));
             return std::ptr::null_mut();
         };
-        let object = object_as(version, pipe, daemon.steam_id(), daemon.app_id());
+        let object = object_as(version, pipe, user, daemon.steam_id(), daemon.app_id());
         if !object.is_null() {
             keep_certificate();
             setup_p2p();
@@ -233,7 +284,13 @@ mod imp {
     }
 
     /// [`object`] with a known account.
-    pub fn object_as(version: &str, pipe: HSteamPipe, steam_id: u64, app_id: u32) -> *mut c_void {
+    pub fn object_as(
+        version: &str,
+        pipe: HSteamPipe,
+        user: HSteamUser,
+        steam_id: u64,
+        app_id: u32,
+    ) -> *mut c_void {
         if let Err(e) = start(steam_id, app_id) {
             log::line(&format!("refused {version}: GNS init failed: {e}"));
             return std::ptr::null_mut();
@@ -242,6 +299,9 @@ mod imp {
         let current = PIPE.load(Ordering::SeqCst);
         if current == 0 || !state().has_pipe(current) {
             PIPE.store(pipe, Ordering::SeqCst);
+        }
+        if adapted(version).is_some() {
+            return crate::iface::object(version, pipe, user);
         }
         // SAFETY: GNS is initialized.
         unsafe {
@@ -323,7 +383,7 @@ pub use imp::{
 
 /// Without GNS nothing is served.
 #[cfg(not(gns))]
-pub fn object(_version: &str, _pipe: HSteamPipe) -> *mut c_void {
+pub fn object(_version: &str, _pipe: HSteamPipe, _user: HSteamUser) -> *mut c_void {
     std::ptr::null_mut()
 }
 

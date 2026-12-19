@@ -80,9 +80,11 @@ fn loaded_so_serves_pipes_users_and_callbacks() {
     assert!(!newer.is_null());
 
     // Embedded GNS serves networking.
-    #[cfg(all(feature = "networking", target_arch = "x86_64"))]
+    #[cfg(all(feature = "networking", target_os = "linux"))]
     for version in [
+        "SteamNetworkingSockets013",
         "SteamNetworkingSockets012",
+        "SteamNetworkingSockets008",
         "SteamNetworkingUtils004",
         "SteamNetworkingMessages002",
     ] {
@@ -169,8 +171,11 @@ fn loaded_so_serves_pipes_users_and_callbacks() {
         "{text}"
     );
     assert!(text.contains("connected to daemon for app 480"), "{text}");
-    assert!(!text.contains("SteamNetworkingSockets012"), "{text}");
-    #[cfg(all(feature = "networking", target_arch = "x86_64"))]
+    assert!(
+        !text.contains("game created SteamNetworkingSockets"),
+        "{text}"
+    );
+    #[cfg(all(feature = "networking", target_os = "linux"))]
     assert!(text.contains("networking certificate installed"), "{text}");
     let _ = std::fs::remove_file(&log);
     let _ = std::fs::remove_file(&socket);

@@ -1,6 +1,6 @@
 //! Self-contained library: deps, exports, loading.
 #![cfg(target_os = "linux")]
-#![cfg(all(feature = "networking", target_arch = "x86_64"))]
+#![cfg(feature = "networking")]
 
 mod common;
 
@@ -12,12 +12,13 @@ use std::process::Command;
 use common::*;
 
 /// Libraries a distro always has.
-const ALLOWED: [&str; 5] = [
+const ALLOWED: [&str; 6] = [
     "libc.so.6",
     "libm.so.6",
     "libstdc++.so.6",
     "libgcc_s.so.1",
     "ld-linux-x86-64.so.2",
+    "ld-linux.so.2",
 ];
 
 /// Entry points loaders resolve.
@@ -30,6 +31,20 @@ const STEAM_EXPORTS: [&str; 7] = [
     "Steam_NotifyMissingInterface",
     "Steam_ReleaseThreadLocalMemory",
 ];
+
+/// Distro libprotobuf of our word size.
+const HOST_PROTOBUF: &[&str] = if cfg!(target_pointer_width = "64") {
+    &["/usr/lib/libprotobuf.so", "/usr/lib64/libprotobuf.so"]
+} else {
+    &["/usr/lib32/libprotobuf.so"]
+};
+
+/// Interpreters in our ELF header.
+const INTERPRETERS: &[&str] = if cfg!(target_pointer_width = "64") {
+    &["/lib64/ld-linux-x86-64.so.2", "/lib/ld-linux-x86-64.so.2"]
+} else {
+    &["/lib/ld-linux.so.2"]
+};
 
 /// Env var naming the library.
 const SO_ENV: &str = "AURELIA_SW_TEST_SO";
@@ -141,7 +156,7 @@ fn child_load() {
 fn child_two_copies() {
     let so = PathBuf::from(std::env::var_os(SO_ENV).expect("library path"));
     // A game using host protobuf.
-    for host in ["/usr/lib/libprotobuf.so", "/usr/lib64/libprotobuf.so"] {
+    for host in HOST_PROTOBUF {
         if Path::new(host).exists() {
             open(Path::new(host), RTLD_NOW | RTLD_GLOBAL);
             break;
@@ -211,7 +226,7 @@ fn loads_in_sandbox_with_system_libraries_only() {
         bind(lib);
     }
     // Interpreter path from the ELF header.
-    for interp in ["/lib64/ld-linux-x86-64.so.2", "/lib/ld-linux-x86-64.so.2"] {
+    for interp in INTERPRETERS {
         if Path::new(interp).exists() {
             bind(Path::new(interp));
         }

@@ -39,11 +39,11 @@ const ACCESSORS: &[(&str, bool)] = &[
     ("STEAMVIDEO_INTERFACE_V002", false),
     ("STEAMPARENTALSETTINGS_INTERFACE_VERSION001", false),
     ("STEAMREMOTEPLAY_INTERFACE_VERSION001", false),
-    #[cfg(all(feature = "networking", target_arch = "x86_64"))]
+    #[cfg(all(feature = "networking", target_os = "linux"))]
     ("SteamNetworkingUtils004", true),
-    #[cfg(all(feature = "networking", target_arch = "x86_64"))]
+    #[cfg(all(feature = "networking", target_os = "linux"))]
     ("SteamNetworkingSockets012", false),
-    #[cfg(all(feature = "networking", target_arch = "x86_64"))]
+    #[cfg(all(feature = "networking", target_os = "linux"))]
     ("SteamNetworkingMessages002", false),
 ];
 

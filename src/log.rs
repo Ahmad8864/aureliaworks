@@ -132,7 +132,7 @@ mod tests {
         let lines = [
             missing("SteamFoo001"),
             reported_missing("SteamBar002", 3),
-            crate::iface::networking_warning("SteamNetworkingSockets012").unwrap(),
+            crate::iface::networking_line("SteamNetworkingSockets012"),
             ticket_line(ticket_kind::OWNERSHIP, marker::TICKET_OK),
             ticket_line(ticket_kind::ENCRYPTED, &eresult_outcome(15)),
             ticket_line(ticket_kind::CERT, "refused: InsufficientPrivilege"),

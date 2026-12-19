@@ -1,5 +1,6 @@
 use super::*;
 use crate::state::state;
+use std::ffi::c_char;
 use std::time::{Duration, Instant};
 
 const SID: u64 = 76_561_197_960_287_930;
@@ -26,19 +27,219 @@ unsafe extern "C" {
     fn aurelia_gns_received_signal(msg: *const c_void, len: i32) -> bool;
     fn aurelia_gns_connect_p2p(sockets: *mut c_void, steam_id: u64) -> u32;
     fn aurelia_gns_global_int(key: i32) -> i32;
+    fn aurelia_gns_sockets() -> *mut c_void;
+    fn aurelia_gns_test_message(conn: u32, data: *const u8, len: i32) -> *mut c_void;
+    fn aurelia_gns_test_take(message: *mut c_void, out: *mut u8, cap: i32) -> i32;
 }
 
 #[test]
-fn only_current_versions_are_served() {
+fn all_versions_are_served() {
     assert!(serves(SOCKETS) && serves(UTILS) && serves(MESSAGES));
-    assert!(!serves("SteamNetworkingSockets009"));
+    for old in [
+        "Sockets002",
+        "Sockets009",
+        "Sockets012",
+        "Utils001",
+        "Utils003",
+    ] {
+        assert!(serves(&format!("SteamNetworking{old}")), "{old}");
+    }
+    assert!(!serves("SteamNetworkingSocketsSerialized003"));
     assert!(!serves("SteamNetworking006"));
+}
+
+#[test]
+fn every_older_method_is_implemented() {
+    let mut checked = 0;
+    for (version, names) in aureliaworks_abi::VTABLES {
+        if adapted(version).is_none() {
+            continue;
+        }
+        for name in *names {
+            assert!(method(version, name).is_some(), "{version}::{name}");
+            checked += 1;
+        }
+    }
+    assert!(checked > 350, "{checked}");
+    assert!(method("SteamNetworkingSockets012", "Nope").is_none());
+}
+
+/// Calls old interfaces like a game.
+struct Old {
+    object: *mut c_void,
+    version: &'static str,
+}
+
+impl Old {
+    fn new(version: &'static str) -> Self {
+        let object = object_as(version, 0, 0, SID, APP);
+        assert!(!object.is_null(), "{version}");
+        Self { object, version }
+    }
+
+    /// `F` must match the header.
+    fn slot<F: Copy>(&self, name: &str) -> F {
+        let names = aureliaworks_abi::VTABLES
+            .iter()
+            .find(|(v, _)| *v == self.version)
+            .unwrap()
+            .1;
+        let index = names.iter().position(|n| *n == name).expect(name);
+        assert_eq!(size_of::<F>(), size_of::<Slot>());
+        // SAFETY: live vtable; pointer-sized `F`.
+        unsafe {
+            let table = *self.object.cast::<*const Slot>();
+            std::mem::transmute_copy(&*table.add(index))
+        }
+    }
+}
+
+type This = *mut c_void;
+type Receive = extern "C" fn(This, u32, *mut *mut c_void, i32) -> i32;
+
+/// Waits for one message's payload.
+fn wait_for(old: &Old, name: &str, handle: u32) -> Vec<u8> {
+    let receive: Receive = old.slot(name);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while Instant::now() < deadline {
+        let mut msg = std::ptr::null_mut();
+        if receive(old.object, handle, &mut msg, 1) == 1 {
+            let mut out = [0u8; 64];
+            let len = unsafe { aurelia_gns_test_take(msg, out.as_mut_ptr(), 64) };
+            return out[..len as usize].to_vec();
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    panic!("{}::{name}: nothing received", old.version);
+}
+
+#[test]
+fn old_send_messages_takes_three_arguments() {
+    let _lock = PIPE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let versions = ["006", "008", "009", "010", "011", "012"];
+    for version in versions.map(|n| format!("SteamNetworkingSockets{n}")) {
+        let old = Old::new(crate::iface::resolve(&version).unwrap());
+        let (mut a, mut b) = (0u32, 0u32);
+        assert!(unsafe { aurelia_gns_socket_pair(aurelia_gns_sockets(), &mut a, &mut b) });
+        let send: extern "C" fn(This, i32, *const *mut c_void, *mut i64) = old.slot("SendMessages");
+        let good = unsafe { aurelia_gns_test_message(a, b"hello".as_ptr(), 5) };
+        // No such connection.
+        let bad = unsafe { aurelia_gns_test_message(0x7fff_fff1, b"x".as_ptr(), 1) };
+        let messages = [good, bad];
+        let mut results = [0i64; 2];
+        send(old.object, 2, messages.as_ptr(), results.as_mut_ptr());
+        assert!(results[0] > 0 && results[1] < 0, "{version}: {results:?}");
+        assert_eq!(messages, [good, bad], "array untouched");
+        assert_eq!(wait_for(&old, "ReceiveMessagesOnConnection", b), b"hello");
+        let close: extern "C" fn(This, u32, i32, *const u8, bool) -> bool =
+            old.slot("CloseConnection");
+        assert!(close(old.object, a, 0, std::ptr::null(), false));
+        close(old.object, b, 0, std::ptr::null(), false);
+    }
+}
+
+#[test]
+fn old_quick_status_reports_the_state() {
+    let _lock = PIPE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let old = Old::new("SteamNetworkingSockets009");
+    let (mut a, mut b) = (0u32, 0u32);
+    assert!(unsafe { aurelia_gns_socket_pair(aurelia_gns_sockets(), &mut a, &mut b) });
+    let status: extern "C" fn(This, u32, *mut i32) -> bool = old.slot("GetQuickConnectionStatus");
+    let mut out = [0i32; 64];
+    assert!(status(old.object, a, out.as_mut_ptr()));
+    assert_eq!(out[0], 3, "connected");
+    assert!(!status(old.object, 0x7fff_fff1, out.as_mut_ptr()));
+    unsafe {
+        aurelia_gns_close(aurelia_gns_sockets(), a);
+        aurelia_gns_close(aurelia_gns_sockets(), b);
+    }
+}
+
+#[test]
+fn version_004_receives_per_listen_socket() {
+    let _lock = PIPE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let old = Old::new("SteamNetworkingSockets004");
+    let pipe = state().create_pipe();
+    let user = state().connect_user(pipe);
+    object_as(SOCKETS, pipe, user, SID, APP);
+    // 127.0.0.1 as a mapped address.
+    let mut address = [0u8; 18];
+    address[10..16].copy_from_slice(&[0xff, 0xff, 127, 0, 0, 1]);
+    let port = std::net::UdpSocket::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    address[16..].copy_from_slice(&port.to_ne_bytes());
+    let listen: extern "C" fn(This, *const u8) -> u32 = old.slot("CreateListenSocketIP");
+    let connect: extern "C" fn(This, *const u8) -> u32 = old.slot("ConnectByIPAddress");
+    let accept: extern "C" fn(This, u32) -> i32 = old.slot("AcceptConnection");
+    let send: extern "C" fn(This, u32, *const u8, u32, i32) -> i32 =
+        old.slot("SendMessageToConnection");
+    let receive: Receive = old.slot("ReceiveMessagesOnListenSocket");
+    let close: extern "C" fn(This, u32) -> bool = old.slot("CloseListenSocket");
+
+    let socket = listen(old.object, address.as_ptr());
+    assert_ne!(socket, 0);
+    let mut none = std::ptr::null_mut();
+    assert_eq!(receive(old.object, socket, &mut none, 1), 0);
+    let client = connect(old.object, address.as_ptr());
+    assert_ne!(client, 0);
+
+    // The server side arrives by callback.
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut accepted = false;
+    while !accepted {
+        assert!(Instant::now() < deadline, "no incoming connection");
+        pump();
+        loop {
+            // Not `while let`: holds the lock.
+            let next = state().next_callback(pipe);
+            let Some(msg) = next else { break };
+            if { msg.callback } == STATUS_CHANGED {
+                let conn = unsafe { msg.param.cast::<u32>().read_unaligned() };
+                // Other tests' connections are refused.
+                accepted |= conn != client && accept(old.object, conn) == 1;
+            }
+            state().free_last_callback(pipe);
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(send(old.object, client, b"ping".as_ptr(), 4, 8), 1);
+    assert_eq!(
+        wait_for(&old, "ReceiveMessagesOnListenSocket", socket),
+        b"ping"
+    );
+    assert!(close(old.object, socket));
+    assert_eq!(receive(old.object, socket, &mut none, 1), -1);
+    state().release_pipe(pipe);
+}
+
+#[test]
+fn old_config_values_can_be_walked() {
+    let old = Old::new("SteamNetworkingUtils003");
+    let first: extern "C" fn(This) -> i32 = old.slot("GetFirstConfigValue");
+    type Info = extern "C" fn(This, i32, *mut *const c_char, *mut i32, *mut i32, *mut i32) -> bool;
+    let info: Info = old.slot("GetConfigValueInfo");
+    let mut value = first(old.object);
+    let mut seen = 0;
+    while value != 0 {
+        let (mut name, mut kind, mut scope, mut next) = (std::ptr::null(), 0, 0, 0);
+        assert!(info(
+            old.object, value, &mut name, &mut kind, &mut scope, &mut next
+        ));
+        assert!(!name.is_null() && kind > 0 && scope > 0);
+        value = next;
+        seen += 1;
+        assert!(seen < 500, "endless list");
+    }
+    assert!(seen > 10, "{seen}");
 }
 
 #[test]
 fn objects_need_a_daemon_session() {
     // Unit tests have no daemon.
-    assert!(object(SOCKETS, 1).is_null());
+    assert!(object(SOCKETS, 1, 1).is_null());
 }
 
 /// Tests sharing the callback pipe.
@@ -50,9 +251,9 @@ fn loopback_pair_sends_and_posts_callbacks() {
     let pipe = state().create_pipe();
     let user = state().connect_user(pipe);
     assert!(user > 0);
-    let sockets = object_as(SOCKETS, pipe, SID, APP);
+    let sockets = object_as(SOCKETS, pipe, user, SID, APP);
     assert!(!sockets.is_null());
-    assert!(!object_as(MESSAGES, pipe, SID, APP).is_null());
+    assert!(!object_as(MESSAGES, pipe, user, SID, APP).is_null());
 
     let (mut a, mut b) = (0u32, 0u32);
     assert!(unsafe { aurelia_gns_socket_pair(sockets, &mut a, &mut b) });
@@ -91,7 +292,7 @@ fn loopback_pair_sends_and_posts_callbacks() {
 fn relay_network_reports_cannot_try() {
     let _lock = PIPE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     // Pipe 0 never exists.
-    let utils = object_as(UTILS, 0, SID, APP);
+    let utils = object_as(UTILS, 0, 0, SID, APP);
     assert!(!utils.is_null());
     assert_eq!(unsafe { aurelia_gns_relay_status(utils) }, CANNOT_TRY);
 }
@@ -139,7 +340,7 @@ fn signed_cert(sid: u64, app: u32, expiry: u32) -> Vec<u8> {
 #[test]
 fn steam_cert_makes_authentication_current() {
     let _lock = PIPE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let sockets = object_as(SOCKETS, 0, SID, APP);
+    let sockets = object_as(SOCKETS, 0, 0, SID, APP);
     assert!(!sockets.is_null());
     let expiry = crate::networking_cert::now() + 86_400;
     // Wrong app: GNS refuses.
@@ -158,7 +359,7 @@ const ICE_ENABLE: i32 = 104;
 #[test]
 fn configure_sets_ice_policy() {
     let _lock = PIPE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    assert!(!object_as(UTILS, 0, SID, APP).is_null());
+    assert!(!object_as(UTILS, 0, 0, SID, APP).is_null());
     assert!(configure(6, "stun.example:3478"));
     assert_eq!(unsafe { aurelia_gns_global_int(ICE_ENABLE) }, 6);
     assert!(configure(2, ""));
@@ -175,7 +376,7 @@ extern "C" fn capture(peer: u64, data: *const c_void, size: i32) {
 #[test]
 fn p2p_connect_signals_the_peer() {
     let _lock = PIPE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let sockets = object_as(SOCKETS, 0, SID, APP);
+    let sockets = object_as(SOCKETS, 0, 0, SID, APP);
     assert!(!sockets.is_null());
     assert!(unsafe { aurelia_gns_set_signaling(capture) });
     let conn = unsafe { aurelia_gns_connect_p2p(sockets, SID + 1) };
@@ -209,7 +410,7 @@ const ORPHAN_INTERMEDIATE: &str = "IjEIARIgu6bBYQ1oqr6fnHMC98uA45p4u9CqTLgvNTQcj
 #[test]
 fn only_valve_chains_count_as_trusted() {
     let _lock = PIPE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    assert!(!object_as(UTILS, 0, SID, APP).is_null());
+    assert!(!object_as(UTILS, 0, 0, SID, APP).is_null());
     let mut buf = [0u8; 512];
     let len = unsafe { aurelia_gns_test_root_cert(buf.as_mut_ptr(), 512) };
     assert!(len > 0);
