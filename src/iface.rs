@@ -126,6 +126,8 @@ fn implemented(version: &str, method: &str) -> Option<Slot> {
         user_stats::method(version, method)
     } else if version.starts_with("STEAMSCREENSHOTS_INTERFACE_VERSION") {
         crate::screenshots::method(method)
+    } else if version.starts_with("STEAMTIMELINE_INTERFACE_V") {
+        crate::timeline::method(version, method).or_else(|| client_only::method(version, method))
     } else if version.starts_with("SteamGameCoordinator") {
         crate::coordinator::method(method)
     } else if version.starts_with("SteamParties") {

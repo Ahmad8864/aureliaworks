@@ -1135,6 +1135,9 @@ fn read_loop(mut stream: Stream, shared: Arc<Shared>) {
             frame::PUSH if payload.first().is_some_and(|k| (100..105).contains(k)) => {
                 crate::friends::on_push(payload[0], &payload[1..]);
             }
+            frame::PUSH if payload.first() == Some(&crate::launcher::LAUNCHER) => {
+                crate::launcher::on_push(&payload[1..]);
+            }
             frame::PUSH if payload.first() == Some(&crate::coordinator::GC) => {
                 crate::coordinator::on_push(&payload[1..]);
             }

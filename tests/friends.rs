@@ -268,7 +268,13 @@ fn roster_presence_and_overlay() {
         }
         fr.slot::<StoreFn>("ActivateGameOverlayToStore")(fr.this, 480, 0);
         let mut overlay = Vec::new();
-        while let Some(msg) = next(get_cb, pipe) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while overlay.len() < 2 {
+            assert!(Instant::now() < deadline, "no overlay callbacks");
+            let Some(msg) = next(get_cb, pipe) else {
+                std::thread::sleep(Duration::from_millis(5));
+                continue;
+            };
             let data = std::slice::from_raw_parts(msg.param, msg.param_size as usize).to_vec();
             free_cb(pipe);
             overlay.push(({ msg.callback }, data[0], data[4..8].to_vec()));

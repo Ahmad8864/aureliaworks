@@ -126,11 +126,6 @@ extern "C" fn get_steam_ui_language(this: *mut Iface) -> *const c_char {
     })
 }
 
-/// No overlay without Valve's client.
-extern "C" fn is_overlay_enabled(_this: *mut Iface) -> bool {
-    false
-}
-
 extern "C" fn get_image_size(_this: *mut Iface, handle: i32, w: *mut u32, h: *mut u32) -> bool {
     guard("GetImageSize", false, || {
         let Some(image) = crate::avatars::image(handle) else {
@@ -265,7 +260,6 @@ pub fn method(version: &str, name: &str) -> Option<Slot> {
         "GetIPCountry" => get_ip_country as Slot,
         "GetConnectedUniverse" => get_connected_universe as Slot,
         "GetSteamUILanguage" => get_steam_ui_language as Slot,
-        "IsOverlayEnabled" => is_overlay_enabled as Slot,
         "GetImageSize" => get_image_size as Slot,
         "GetImageRGBA" => get_image_rgba as Slot,
         "IsSteamRunningOnSteamDeck" => is_running_on_steam_deck as Slot,
@@ -280,7 +274,7 @@ pub fn method(version: &str, name: &str) -> Option<Slot> {
         "FilterText" => filter_text as Slot,
         "IsRunningUnderProton" => running_under_proton as Slot,
         "IsRunningOnSteamHardware" => running_on_steam_hardware as Slot,
-        _ => return None,
+        _ => return crate::launcher::utils_method(version, name),
     };
     Some(slot)
 }

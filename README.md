@@ -19,7 +19,7 @@ Some interfaces draw, record or stream inside Valve's client, which is not there
 | Interface | Answer |
 | --- | --- |
 | `ISteamHTMLSurface` | `Init` returns false; `CreateBrowser` finishes as a failed `HTML_BrowserReady_t` |
-| `ISteamTimeline` | Events are dropped; "does a recording exist" answers no |
+| `ISteamTimeline` | Marks go to an attached [launcher](docs/launcher-events.md), else nowhere; "does a recording exist" answers no |
 | `ISteamVideo` | `GetVideoURL` and `GetOPFSettings` post a failed result; not broadcasting |
 | `ISteamMusic`, `ISteamMusicRemote`, `ISteamRemotePlay` | Disabled, no sessions |
 | `ISteamParentalSettings` | No lock active |
@@ -63,7 +63,7 @@ Ownership, DLC and app tickets come from the daemon, never from local files or g
 - `MarkContentCorrupt` logs a hint to run `aurelia verify <app>` and returns true while connected; nothing is queued.
 - Deliberate answers: `BIsLowViolence`, `BIsCybercafe`, `BIsSubscribedFromFreeWeekend` and `BIsVACBanned` are false (Aurelia does not track VAC bans or free weekends), `BIsTimedTrial` is false with zeroed outputs, `SetDlcContext` returns true and is ignored, `SetGamePerformanceSetting` and `SetGameRenderResolution` do nothing. `ISteamAppList` is not served yet.
 - `ISteamAppTicket::GetAppOwnershipTicketData` copies the Steam-signed ownership ticket and reports where the AppID, SteamID and signature sit.
-- `ISteamUtils`: `GetAppID`, `GetServerRealTime`, `GetIPCountry` (Steam's logon country), `IsOverlayEnabled` is always false.
+- `ISteamUtils`: `GetAppID`, `GetServerRealTime`, `GetIPCountry` (Steam's logon country), `IsOverlayEnabled` is true only while a launcher that draws an overlay is attached. `ShowGamepadTextInput` and `ShowFloatingGamepadTextInput` ask that launcher and return false without one.
 - `ISteamUtils` also says honestly what is missing: `IsSteamRunningOnSteamDeck` and `IsSteamInBigPictureMode` are false, and `RunFrame` does nothing (callbacks are pumped by `Steam_BGetCallback`).
 - `ISteamUser` account facts: `GetPlayerSteamLevel` (IPC 160) and the phone and two-factor answers (IPC 161, from Steam's logon push) are kept for ten minutes. `RequestStoreAuthURL` is IPC 162. `GetMarketEligibility` fails, since Aurelia does not know it. `GetDurationControl` reports no limits. `GetUserDataFolder` is the `local` folder beside the game's Cloud folder. `InitiateGameConnection` hands out an auth session ticket, and `TerminateGameConnection` cancels it.
 - `ISteamUtils` local answers: `FilterText` copies the text unfiltered, `CheckFileSignature` reports no signatures, `GetCurrentBatteryPower` reads the kernel's power supplies (255 on mains). Idle times come from Wine's input state in the DLL; on Linux they are always 0 (active).
@@ -152,7 +152,7 @@ Groups come with the same roster but never count as friends: `GetClanCount`, `Ge
 
 Rich presence: `SetRichPresence` and `ClearRichPresence` keep the game's keys locally (Steam's limits: 30 keys, 63-byte keys, 255-byte values) and send the full set to the daemon when it changes, which uploads it to Steam for this game. `RequestFriendRichPresence` asks Steam through the daemon and queues `FriendRichPresenceUpdate_t` (336) when the answer arrives; `GetFriendRichPresence` and the key enumeration read that cache (or the game's own keys for the user's SteamID).
 
-There is no overlay. `ActivateGameOverlayToWebPage`, `ActivateGameOverlayToStore` and the profile/achievement dialogs ask the daemon to open the page in a browser (http and https only; the daemon logs the URL when it cannot); other dialogs only log a hint. Avatars, invites and joining a friend's game are not implemented yet.
+There is no overlay of our own. A launcher that runs `aurelia overlay <APPID>` receives overlay dialogs, text input, achievements, timeline marks and purchase prompts, and answers for the user: see [docs/launcher-events.md](docs/launcher-events.md). Without one, `ActivateGameOverlayToWebPage`, `ActivateGameOverlayToStore` and the profile/achievement dialogs ask the daemon to open the page in a browser (http and https only; the daemon logs the URL when it cannot); other dialogs only log a hint.
 
 Avatars: `GetSmallFriendAvatar`, `GetMediumFriendAvatar` and `GetLargeFriendAvatar` return -1 while the daemon downloads the avatar from Steam's CDN (by the persona's avatar hash) and decodes it, then post `AvatarImageLoaded_t`; later calls return the image handle for `ISteamUtils::GetImageSize` and `GetImageRGBA`. A user without an avatar, or a failed download, gives 0; a failed download is tried once more after the daemon connection is re-established. Achievement icons work the same way.
 

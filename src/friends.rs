@@ -12,6 +12,7 @@ use aureliaworks_abi::{HSteamPipe, HSteamUser, Slot};
 use crate::guard::guard;
 use crate::iface::{self, Iface, pipe_user};
 use crate::ipc::{self, Daemon, Error, FriendEntry, Friends, cmd};
+use crate::launcher::Event;
 use crate::licensing;
 use crate::log;
 use crate::state::state;
@@ -306,8 +307,28 @@ pub fn store_url(app: u32) -> String {
     format!("https://store.steampowered.com/app/{app}")
 }
 
+/// Launcher first, else the browser.
+fn open(pipe: HSteamPipe, user: HSteamUser, what: &str, url: Option<String>, event: Event) {
+    let what = what.to_string();
+    let event = match &url {
+        Some(url) => event.text("url", url),
+        None => event,
+    };
+    event.send(pipe, user, move |reached| {
+        if reached {
+            log::line(&format!("overlay {what}: shown by the launcher"));
+        } else {
+            open_browser(pipe, user, &what, url);
+        }
+    });
+}
+
+fn overlay_event(dialog: &str) -> Event {
+    Event::new("overlay").text("dialog", dialog)
+}
+
 /// Asks the daemon to show `url`.
-fn open(pipe: HSteamPipe, user: HSteamUser, what: &str, url: Option<String>) {
+fn open_browser(pipe: HSteamPipe, user: HSteamUser, what: &str, url: Option<String>) {
     let Some(url) = url else {
         log::line(&format!("overlay {what}: no Steam overlay in Aurelia"));
         return;
@@ -502,7 +523,7 @@ extern "C" fn activate_game_overlay(this: *mut Iface, dialog: *const c_char) {
         let dialog = unsafe { text(dialog) };
         let me = licensing::steam_id();
         let url = overlay_url(&dialog, (me != 0).then_some(me), licensing::app_id());
-        open(pipe, user, &dialog, url);
+        open(pipe, user, &dialog, url, overlay_event(&dialog));
     })
 }
 
@@ -512,7 +533,8 @@ extern "C" fn activate_game_overlay_to_user(this: *mut Iface, dialog: *const c_c
         // SAFETY: caller passes a C string.
         let dialog = unsafe { text(dialog) };
         let url = overlay_url(&dialog, Some(id), licensing::app_id());
-        open(pipe, user, &dialog, url);
+        let event = overlay_event(&dialog).id("user", id);
+        open(pipe, user, &dialog, url, event);
     })
 }
 
@@ -521,14 +543,33 @@ extern "C" fn activate_game_overlay_to_web_page(this: *mut Iface, url: *const c_
         let (pipe, user) = pipe_user(this);
         // SAFETY: caller passes a C string.
         let url = unsafe { text(url) };
-        open(pipe, user, "web page", Some(url));
+        open(pipe, user, "web page", Some(url), overlay_event("web"));
     })
 }
 
 extern "C" fn activate_game_overlay_to_store(this: *mut Iface, app: u32) {
     guard("ActivateGameOverlayToStore", (), || {
         let (pipe, user) = pipe_user(this);
-        open(pipe, user, "store", Some(store_url(app)));
+        let event = overlay_event("store").int("app_id", i64::from(app));
+        open(pipe, user, "store", Some(store_url(app)), event);
+    })
+}
+
+extern "C" fn activate_invite_dialog(this: *mut Iface, lobby: u64) {
+    guard("ActivateGameOverlayInviteDialog", (), || {
+        let (pipe, user) = pipe_user(this);
+        let event = overlay_event("invite").id("lobby", lobby);
+        open(pipe, user, "invite", None, event);
+    })
+}
+
+extern "C" fn activate_connect_dialog(this: *mut Iface, connect: *const c_char) {
+    guard("ActivateGameOverlayInviteDialogConnectString", (), || {
+        let (pipe, user) = pipe_user(this);
+        // SAFETY: caller passes a C string.
+        let connect = unsafe { text(connect) };
+        let event = overlay_event("invite").text("connect", &connect);
+        open(pipe, user, "invite", None, event);
     })
 }
 
@@ -570,6 +611,8 @@ pub fn method(version: &str, name: &str) -> Option<Slot> {
         "ActivateGameOverlayToUser" => activate_game_overlay_to_user as Slot,
         "ActivateGameOverlayToWebPage" => activate_game_overlay_to_web_page as Slot,
         "ActivateGameOverlayToStore" => activate_game_overlay_to_store as Slot,
+        "ActivateGameOverlayInviteDialog" => activate_invite_dialog as Slot,
+        "ActivateGameOverlayInviteDialogConnectString" => activate_connect_dialog as Slot,
         "GetSmallFriendAvatar" => small_avatar as Slot,
         "GetMediumFriendAvatar" => medium_avatar as Slot,
         "GetLargeFriendAvatar" => large_avatar as Slot,

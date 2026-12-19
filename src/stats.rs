@@ -405,6 +405,10 @@ pub fn store(pipe: HSteamPipe, user: HSteamUser) -> bool {
         if result != eresult::OK {
             log::line(&format!("StoreStats failed: {reply:?}"));
         }
+        for name in &unlocked {
+            let title = own(|o: &Own| o.achievement(name).map(|a| a.display_name.clone()));
+            crate::launcher::achievement(pipe, user, name, &title.unwrap_or_default());
+        }
         let mut st = state();
         st.post_callback(pipe, callback::STORED, &stored_bytes(game, result));
         for name in unlocked {

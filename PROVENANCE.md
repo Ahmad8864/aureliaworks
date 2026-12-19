@@ -108,5 +108,6 @@ Every declaration in the `aureliaworks-abi` crate (`abi/src/lib.rs`) is written 
 | `ScreenshotReady_t` (2301, 8 bytes: handle 0, `EResult` 4), `ScreenshotRequested_t` (2302, 1 byte) | A C++ probe with `sizeof`/`offsetof` against gbe_fork `sdk/steam` headers, `g++` and `g++ -m32` |
 | `GCMessageAvailable_t` (1701, 4 bytes), `GCMessageFailed_t` (1702, 1 byte), `EGCResults` 0-4 | gbe_fork `sdk/steam/isteamgamecoordinator.h`; sizes from a C++ probe, `g++` and `g++ -m32` |
 | `CMsgGCClient` on EMsg 5452 (to the coordinator) and 5453 (from it), sent with the app as routing app | `aurelia-steam-vent-proto` enums and messages; not tried against a live coordinator yet |
+| `GamepadTextInputDismissed_t` (714, 12 bytes: submitted 0, length 4, AppID 8), `FloatingGamepadTextInputDismissed_t` (738, 1 byte); `ShowGamepadTextInput` gained its last argument in SteamUtils007; timeline parameters per version | gbe_fork `sdk/steam/isteamutils*.h`, `isteamtimeline*.h`; sizes from a C++ probe, `g++` and `g++ -m32` |
 
 When adding an interface, add a row here.
