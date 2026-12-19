@@ -69,10 +69,15 @@ fn loaded_so_serves_pipes_users_and_callbacks() {
     let bad =
         unsafe { client.slot::<GetIface>("GetISteamUser")(this, user + 50, pipe, user_v.as_ptr()) };
     assert!(bad.is_null());
-    let missing_v = CString::new("SteamUser999").unwrap();
+    let missing_v = CString::new("SteamNope001").unwrap();
     let missing =
         unsafe { client.slot::<GetIface>("GetISteamUser")(this, user, pipe, missing_v.as_ptr()) };
     assert!(missing.is_null());
+    // Newer versions borrow the nearest.
+    let newer_v = CString::new("SteamUser999").unwrap();
+    let newer =
+        unsafe { client.slot::<GetIface>("GetISteamUser")(this, user, pipe, newer_v.as_ptr()) };
+    assert!(!newer.is_null());
 
     // Embedded GNS serves networking.
     #[cfg(all(feature = "networking", target_arch = "x86_64"))]
@@ -150,7 +155,11 @@ fn loaded_so_serves_pipes_users_and_callbacks() {
         text.contains("unimplemented: SteamUser021::GetAvailableVoice"),
         "{text}"
     );
-    assert!(text.contains("missing interface: SteamUser999"), "{text}");
+    assert!(text.contains("missing interface: SteamNope001"), "{text}");
+    assert!(
+        text.contains("unknown interface SteamUser999, serving SteamUser023"),
+        "{text}"
+    );
     assert!(
         text.contains("missing interface: SteamNothing001"),
         "{text}"

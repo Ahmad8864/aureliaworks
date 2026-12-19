@@ -5,14 +5,14 @@ use std::ffi::{CStr, c_char, c_void};
 use std::sync::{LazyLock, Mutex};
 
 use aureliaworks_abi::{
-    HSteamPipe, HSteamUser, KNOWN_INTERFACES, Slot, VTABLES, return_kind, slots,
+    HSteamPipe, HSteamUser, KNOWN_INTERFACES, Slot, VTABLES, family, return_kind, slots,
     tableless_return_kind,
 };
 
 use crate::stubs::{self, STUB_SLOTS};
 use crate::{
-    apps, auth_sessions, auth_tickets, client, friends, log, matchmaking, remote_storage, ugc,
-    user, user_stats, utils,
+    apps, auth_sessions, auth_tickets, client, client_only, friends, log, matchmaking,
+    remote_storage, trace, ugc, user, user_stats, utils,
 };
 
 /// C++ object: vtable pointer first.
@@ -36,6 +36,14 @@ pub fn report_stub(this: *const Iface, index: usize, outcome: &str) {
     }
     // SAFETY: stubs live in our vtables.
     let version = unsafe { (*this).version };
+    if client_only::is_client_only(version) {
+        // Zero is the answer here.
+        log::once(
+            &format!("client-only:{version}"),
+            &format!("{version} is not available without the Steam client"),
+        );
+        return;
+    }
     let method = method_name(version, index).unwrap_or("?");
     log::once(
         &format!("stub:{version}:{index}"),
@@ -50,6 +58,46 @@ pub fn intern(version: &str) -> Option<&'static str> {
         .map(|(v, _)| *v)
         .chain(KNOWN_INTERFACES.iter().copied())
         .find(|v| *v == version)
+}
+
+/// Number of at most three digits.
+fn number(version: &str) -> Option<u32> {
+    let digits = &version[family(version).len()..];
+    (digits.len() == 3).then(|| digits.parse().ok()).flatten()
+}
+
+/// Newest tabled version below an unknown one.
+///
+/// Families mostly append methods.
+pub fn nearest(version: &str) -> Option<&'static str> {
+    let wanted = number(version)?;
+    // Wrong client pipes are worse.
+    if family(version) == "SteamClient" {
+        return None;
+    }
+    VTABLES
+        .iter()
+        .map(|(v, _)| *v)
+        .filter(|v| family(v) == family(version))
+        .filter_map(|v| number(v).filter(|n| *n < wanted).map(|n| (n, v)))
+        .max()
+        .map(|(_, v)| v)
+}
+
+/// Known version, else the nearest.
+pub fn resolve(version: &str) -> Option<&'static str> {
+    if let Some(version) = intern(version) {
+        return Some(version);
+    }
+    let found = nearest(version);
+    match found {
+        Some(near) => log::once(
+            &format!("nearest:{version}"),
+            &format!("unknown interface {version}, serving {near} instead"),
+        ),
+        None => log::once(&format!("missing:{version}"), &log::missing(version)),
+    };
+    found
 }
 
 fn implemented(version: &str, method: &str) -> Option<Slot> {
@@ -90,7 +138,7 @@ fn implemented(version: &str, method: &str) -> Option<Slot> {
     ) {
         crate::input::method(method)
     } else {
-        None
+        client_only::method(version, method)
     }
 }
 
@@ -112,14 +160,19 @@ pub fn pipe_user(this: *const Iface) -> (HSteamPipe, HSteamUser) {
     unsafe { ((*this).pipe, (*this).user) }
 }
 
-fn build_vtable(version: &str) -> Box<[Slot]> {
+fn build_vtable(version: &'static str) -> Box<[Slot]> {
     match slots(version) {
         Some(names) => names
             .iter()
             .enumerate()
             .map(|(i, name)| {
-                implemented(version, name)
-                    .unwrap_or_else(|| stubs::slot(i, return_kind(version, name)))
+                let slot = implemented(version, name)
+                    .unwrap_or_else(|| stubs::slot(i, return_kind(version, name)));
+                if trace::enabled() {
+                    trace::wrap(version, i, name, slot)
+                } else {
+                    slot
+                }
             })
             .collect(),
         None => (0..STUB_SLOTS)
@@ -155,8 +208,7 @@ pub fn object(version: &str, pipe: HSteamPipe, user: HSteamUser) -> *mut c_void 
     if let Some(warning) = networking_warning(version) {
         log::once(&format!("networking:{version}"), &warning);
     }
-    let Some(version) = intern(version) else {
-        log::once(&format!("missing:{version}"), &log::missing(version));
+    let Some(version) = resolve(version) else {
         return std::ptr::null_mut();
     };
     let mut reg = REGISTRY.lock().unwrap_or_else(|e| e.into_inner());
@@ -280,6 +332,40 @@ mod tests {
         assert_eq!(vtable_of(obj)[index], stubs::slot(index, Ret::SteamId));
         assert!(is_object(obj as usize));
         assert!(!is_object(obj as usize + 1));
+    }
+
+    #[test]
+    fn unverified_ugc_versions_stay_stubs() {
+        for v in ["001", "002", "003", "011", "019"] {
+            let version = format!("STEAMUGC_INTERFACE_VERSION{v}");
+            for name in slots(&version).unwrap() {
+                assert!(implemented(&version, name).is_none(), "{version}::{name}");
+            }
+        }
+    }
+
+    #[test]
+    fn unknown_version_borrows_the_nearest() {
+        let obj = object("SteamFriends019", 7, 7);
+        assert!(!obj.is_null());
+        assert_eq!(version_of(obj.cast()), Some("SteamFriends018"));
+        assert!(!log::once("nearest:SteamFriends019", "logged above"));
+        assert_eq!(nearest("SteamUtils099"), Some("SteamUtils011"));
+        // A gap takes the one below.
+        assert_eq!(
+            nearest("STEAMUGC_INTERFACE_VERSION022"),
+            Some("STEAMUGC_INTERFACE_VERSION021")
+        );
+        for v in [
+            "SteamFoo003",
+            "SteamFriends",
+            "SteamClient099",
+            "x",
+            "SteamUser1",
+        ] {
+            assert_eq!(nearest(v), None, "{v}");
+        }
+        assert!(object("SteamFoo003", 7, 7).is_null());
     }
 
     #[test]

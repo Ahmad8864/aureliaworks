@@ -10,6 +10,23 @@ Built as `libsteamclient.so`; Aurelia places it at `~/.steam/sdk64/steamclient.s
 
 Set `AURELIAWORKS_LOG=/path/to/file` to append the log to a file (the old name `AURELIA_STEAMWORKS_LOG` still works and logs a deprecation note); otherwise it goes to stderr. Calls to interfaces that are not implemented yet are logged once each, so the log shows what a game needs. When a game creates `ISteamNetworking`, `ISteamNetworkingSockets` or `ISteamNetworkingMessages`, the log warns once that its multiplayer may not connect, since there is no Steam Datagram Relay and P2P only works over direct or ICE paths.
 
+Set `AURELIAWORKS_TRACE=1` to log every interface call and its return value (`call #n version::method (slot i)`, then `ret #n … = value`). It is off by default and costs nothing then. The first 20 calls of a method are logged, then every 1000th. Not traced: interfaces without a method table, and the networking objects served directly by GameNetworkingSockets.
+
+## Interfaces that need Valve's client
+
+Some interfaces draw, record or stream inside Valve's client, which is not there. They answer "not available" on purpose and log that once per version:
+
+| Interface | Answer |
+| --- | --- |
+| `ISteamHTMLSurface` | `Init` returns false; `CreateBrowser` finishes as a failed `HTML_BrowserReady_t` |
+| `ISteamTimeline` | Events are dropped; "does a recording exist" answers no |
+| `ISteamVideo` | `GetVideoURL` and `GetOPFSettings` post a failed result; not broadcasting |
+| `ISteamMusic`, `ISteamMusicRemote`, `ISteamRemotePlay` | Disabled, no sessions |
+| `ISteamParentalSettings` | No lock active |
+| `ISteamGameStats` | Sessions fail |
+| `ISteamGameSearch` | Every call returns "offline" |
+| `ISteamAppList` | No apps listed; name and folder lookups return -1 |
+
 ## What the skeleton does
 
 - Exports `CreateInterface`, `Steam_BGetCallback`, `Steam_FreeLastCallback`, `Steam_GetAPICallResult`, `Steam_ReleaseThreadLocalMemory`, `Steam_IsKnownInterface` and `Steam_NotifyMissingInterface`.
@@ -17,7 +34,7 @@ Set `AURELIAWORKS_LOG=/path/to/file` to append the log to a file (the old name `
 - Every other interface version with a slot table (or listed as known to Valve's client) gets an object whose methods are stubs. A stub returns 0 (false, `k_uAPICallInvalid`), so license checks fail closed, and logs `unimplemented: <version>::<method> (slot N)` once. Methods returning `const char *` get an empty string, never NULL, both in tabled versions and, by slot index, in tableless versions that have a public header (`TABLELESS_STRING_SLOTS`).
 - Stubs for methods that return a C string (per the `STRING_RETURNS` table in the ABI crate, from a sweep of the SDK headers) return an empty string, never NULL; a unit test calls every string slot of every table and checks this.
 - Proton's `lsteamclient` (`steamclient_init_registry`) is served: `GetSteamUILanguage` (Aurelia's language, `english` without a daemon), `GetAvailableGameLanguages` (PICS `supported_languages`, else the current language; IPC command 120), `BIsAppInstalled` and `GetAppInstallDir` for any app id from local appmanifests (BattlEye, EAC, voice and soundfont runtimes). `tests/proton_init.rs` replays that call sequence against a fake daemon.
-- Unknown versions return null and log `missing interface: <version>`.
+- A version newer than the tables gets the nearest lower version of the same interface and logs `unknown interface X, serving Y instead` (Valve mostly appends methods). `SteamClient` versions and unknown interface names return null and log `missing interface: <version>`.
 - User handles: `GetISteamGenericInterface` and the other `GetISteam*` getters need a user connected on that pipe, except for pipe-level interfaces (`SteamUtils*`, `SteamNetworkingUtils*`). The SDK's accessors fetch those with user 0 (`SteamInternal_FindOrCreateUserInterface( 0, ... )` in `isteamutils.h` / `isteamnetworkingutils.h`), so user 0 is accepted for them when the pipe exists. Per-user interfaces (`SteamUser`, `SteamApps`, `SteamFriends`, ...) still refuse user 0. `tests/steam_api_init.rs` replays the modern `SteamAPI_Init` fetches (client, pipe, user, `GetISteamUser`, `GetISteamUtils`, then every SDK accessor with the handle the SDK passes).
 - Callbacks are queued per pipe and stay valid until `Steam_FreeLastCallback`. Finished API calls queue `SteamAPICallCompleted_t` (703) and are read with `Steam_GetAPICallResult` or `ISteamUtils::GetAPICallResult`, so both `SteamAPI_RunCallbacks` and manual dispatch work.
 

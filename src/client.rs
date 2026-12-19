@@ -69,10 +69,13 @@ extern "C" fn get_interface(
             ));
             return std::ptr::null_mut();
         }
-        if networking::serves(&version) {
-            return networking::object(&version, pipe);
+        let Some(version) = iface::resolve(&version) else {
+            return std::ptr::null_mut();
+        };
+        if networking::serves(version) {
+            return networking::object(version, pipe);
         }
-        iface::object(&version, pipe, user)
+        iface::object(version, pipe, user)
     })
 }
 

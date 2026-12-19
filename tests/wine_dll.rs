@@ -206,9 +206,16 @@ fn dll_and_host_work_under_wine() {
 
     // Direct load with a good token.
     let mut cmd = wine();
+    // Traced, to cover the Windows thunks.
+    cmd.env("AURELIAWORKS_TRACE", "1");
     cmd.arg(&probe).args(probe_args(&dll64, 0));
     let (out, stdout) = run(&mut cmd, &addr, TOKEN, &log);
     assert_eq!(out.status.code(), Some(0), "probe failed");
+    let traced = std::fs::read_to_string(&log).unwrap();
+    assert!(
+        traced.contains("ret  #1 SteamUser021::GetSteamID"),
+        "{traced}"
+    );
     assert!(stdout.contains("client=1 rc=0"));
     assert!(!stdout.contains("user=0"));
     assert!(stdout.contains(&format!("steam_id={SID} same_ptr=1")));

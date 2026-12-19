@@ -2,9 +2,7 @@
 
 use std::ffi::{c_char, c_int, c_void};
 
-use aureliaworks_abi::{
-    CallbackMsg, HSteamPipe, IFACE_FAILED, IFACE_OK, SteamApiCall, is_known_interface,
-};
+use aureliaworks_abi::{CallbackMsg, HSteamPipe, IFACE_FAILED, IFACE_OK, SteamApiCall};
 
 use crate::guard::guard;
 use crate::state::state;
@@ -97,14 +95,7 @@ pub unsafe extern "C" fn Steam_IsKnownInterface(version: *const c_char) -> bool 
         let Some(version) = (unsafe { iface::c_str(version) }) else {
             return false;
         };
-        let known = is_known_interface(&version);
-        if !known {
-            log::once(
-                &format!("missing:{version}"),
-                &crate::log::missing(&version),
-            );
-        }
-        known
+        iface::resolve(&version).is_some()
     })
 }
 
@@ -199,7 +190,7 @@ mod tests {
     #[test]
     fn known_interface_checks() {
         let yes = CString::new("SteamUser023").unwrap();
-        let no = CString::new("SteamUser999").unwrap();
+        let no = CString::new("SteamNope999").unwrap();
         assert!(unsafe { Steam_IsKnownInterface(yes.as_ptr()) });
         assert!(!unsafe { Steam_IsKnownInterface(no.as_ptr()) });
         assert!(!unsafe { Steam_IsKnownInterface(std::ptr::null()) });
