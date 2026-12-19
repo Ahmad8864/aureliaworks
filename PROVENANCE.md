@@ -112,5 +112,8 @@ Every declaration in the `aureliaworks-abi` crate (`abi/src/lib.rs`) is written 
 | `gameserveritem_t` (380 bytes), `MatchMakingKeyValuePair_t` (two 256-byte strings, passed as one array), response classes and their method order, filter names | gbe_fork `sdk/steam/matchmakingtypes.h`, `isteammatchmaking.h`; offsets from a C++ probe, `g++` and `g++ -m32` |
 | A2S info, players, rules, challenges and split packets; directory filter names (`gametype`, `gamedata`, `full`, `empty`, `nor`) | Valve Developer Wiki, "Server queries" and "Master Server Query Protocol"; not compared with the real client's requests |
 | `CMsgClientGMSServerQuery` (6403) and its answer (6404), region 255 | `aurelia-steam-vent-proto`; that the CM answers it: Aurelia-Plus `matchmakingservers.c`, behaviour only |
+| `SteamItemDetails_t` (16 bytes), inventory callbacks 4700-4705 (8, 4, 1, 20, 20, 8 bytes), item flags, 002's shorter price methods | gbe_fork `sdk/steam/isteaminventory*.h`; a C++ probe, `g++` and `g++ -m32` |
+| `Inventory.*` service methods and messages | `aurelia-steam-vent-proto` |
+| That the CM answers them, item JSON keys (`itemid`, `itemdefid`, `quantity`, `state`), the definition archive URL, purchase language numbers, currency numbers, price text | Aurelia-Plus `plus/shim/ifaces/inventory.c`, behaviour only; Steamworks documentation of item definitions |
 
 When adding an interface, add a row here.

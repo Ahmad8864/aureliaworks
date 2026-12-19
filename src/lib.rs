@@ -26,6 +26,7 @@ mod host_path;
 mod http;
 mod iface;
 mod input;
+mod inventory;
 mod invites;
 pub mod ipc;
 mod launcher;

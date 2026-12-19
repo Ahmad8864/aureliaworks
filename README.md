@@ -117,6 +117,16 @@ The file methods work on the app's Cloud folder that the daemon names (`<Steam>/
 
 `SteamMatchMaking009` lobbies are real Steam lobbies: the daemon sends the CM matchmaking messages for create, join, leave, list (with string, numerical, near-value, slots and distance filters and a result count), lobby and member data, and chat. Steam's lobby data, member join/leave and chat broadcasts come back as `LobbyDataUpdate_t`, `LobbyChatUpdate_t` and `LobbyChatMsg_t`; `CreateLobby`, `JoinLobby` and `RequestLobbyList` finish as call results (`LobbyCreated_t`, `LobbyEnter_t`, `LobbyMatchList_t`), and a created lobby also posts `LobbyEnter_t`. Only the owner can change lobby data, type or member limit. Lobbies the game is in are left when it disconnects. `SetLobbyOwner`, `SetLobbyGameServer`, `SetLinkedLobby` (IPC 165-167) and `SetLobbyJoinable` work for the lobby's owner; a game server set on a lobby is announced once per change as `LobbyGameCreated_t`. Favorite and recent servers come from `serverbrowser_hist.vdf` in app 7's Cloud (IPC 168/169); changes need `--cloud-write on` and are undone locally when refused. Older interface versions are not implemented yet.
 
+## Inventory (`ISteamInventory`)
+
+`STEAMINVENTORY_INTERFACE_V001` to `V003` use Steam's Inventory service through the daemon (IPC 205), always for the running game and the signed-in account.
+
+- **Reading** always works: all items, items by ID, item and definition properties (in the game's language), promo items on offer, prices in the account's currency, `InspectItem`. `SteamInventoryFullUpdate_t` is only posted when the inventory changed.
+- **Changes** are permanent, so they need `--stats-writes on`, like achievements: consume, exchange, split and combine stacks, promo items, playtime drops, item properties. With the switch off the result finishes as failed and the log says why.
+- **Purchases** (`StartPurchase`) open Steam's checkout in a browser or go to an attached [launcher](docs/launcher-events.md). Nothing is bought without that approval. The stand-in then asks every 5 s, for up to 10 minutes, whether Steam has delivered the items, and posts them as a new result.
+
+Prices given only as Valve price points are known in US dollars alone. `SerializeResult` and `DeserializeResult` return false, because the signed form is not known; `GenerateItems` is refused and `TradeItems`, which Valve dropped, returns false. Items that arrive while no call is running (`NotifyNewItems`) show up with the next `GetAllItems`.
+
 ## Server browser (`ISteamMatchmakingServers`)
 
 `SteamMatchMakingServers002` and `003` work. Every server is asked directly over UDP (Valve's A2S queries, 64 at a time, 2.5 s each), and the game's response objects are called on the thread that polls callbacks.

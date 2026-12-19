@@ -132,6 +132,8 @@ fn implemented(version: &str, method: &str) -> Option<Slot> {
         crate::timeline::method(version, method).or_else(|| client_only::method(version, method))
     } else if version.starts_with("SteamGameCoordinator") {
         crate::coordinator::method(method)
+    } else if version.starts_with("STEAMINVENTORY_INTERFACE_V") {
+        crate::inventory::method(version, method)
     } else if version.starts_with("SteamParties") {
         crate::parties::method(method)
     } else if version.starts_with("STEAMHTTP_INTERFACE_VERSION") {
