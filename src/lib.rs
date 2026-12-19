@@ -12,6 +12,7 @@ mod avatars;
 mod client;
 mod client_only;
 pub mod cloud;
+mod community;
 pub mod exports;
 mod favorites;
 mod followers;

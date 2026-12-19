@@ -27,6 +27,8 @@ fn flags_select_relationships() {
             entry(3, 3),
             entry(4, 5),
             entry(5, 0),
+            // A group, also relationship 3.
+            entry(103_582_791_429_521_408, 3),
         ],
     };
     let ids = |flags| {

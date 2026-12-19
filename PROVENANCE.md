@@ -102,5 +102,7 @@ Every declaration in the `aureliaworks-abi` crate (`abi/src/lib.rs`) is written 
 | Layouts of the shared-file and old Workshop callbacks (1307, 1309, 1311, 1312, 1314, 1316–1320, 1324–1328) | A C++ probe with `sizeof`/`offsetof` against gbe_fork `sdk/steam` headers, `g++` and `g++ -m32` |
 | Layouts of the UGC vote, favorite, playtime, dependency, delete and EULA callbacks (3402, 3407–3417, 3420), beacon callbacks (5301, 5302, 5304) and follower callbacks (344–346) | A C++ probe with `sizeof`/`offsetof` against gbe_fork `sdk/steam` headers, `g++` and `g++ -m32` |
 | UGC layouts for `STEAMUGC_INTERFACE_VERSION001`–`003` (as 004), `011` (as 012) and `019` (as 020); other parameters of some methods in 002, 003 and 011 | Inferred from the version comments in gbe_fork `sdk/steam/isteamugc*.h` and a comparison of the declared signatures; sizes not probed |
+| `ClanOfficerListResponse_t` (335, 16 bytes), `DownloadClanActivityCountsResult_t` (341, 1 byte), `SetPersonaNameResponse_t` (347, 8 bytes), `EquippedProfileItems_t` (351, 20 bytes) | A C++ probe with `sizeof`/`offsetof` against gbe_fork `sdk/steam` headers, `g++` and `g++ -m32` |
+| Keys of `coplay_<id>.vdf` (`coplay`, `steamID`, `gameID`, `playTime`) | Aurelia-Plus `aurelia/src/bridge/social.rs`, format facts only; not compared with a file written by Steam |
 
 When adding an interface, add a row here.

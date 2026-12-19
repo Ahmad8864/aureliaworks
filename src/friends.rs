@@ -51,12 +51,17 @@ pub fn relationship_flag(relationship: u32) -> u32 {
     }
 }
 
+/// Groups share the list, never match.
+fn has_flag(e: &FriendEntry, flags: u32) -> bool {
+    relationship_flag(e.relationship) & flags != 0 && !crate::community::is_clan(e.steam_id)
+}
+
 /// Entries matching `flags`, roster order.
 pub fn matching(friends: &Friends, flags: u32) -> Vec<&FriendEntry> {
     friends
         .entries
         .iter()
-        .filter(|e| relationship_flag(e.relationship) & flags != 0)
+        .filter(|e| has_flag(e, flags))
         .collect()
 }
 
@@ -193,6 +198,15 @@ fn entry(pipe: HSteamPipe, user: HSteamUser, id: u64) -> Option<FriendEntry> {
         .entries
         .into_iter()
         .find(|e| e.steam_id == id)
+}
+
+/// Name of any user seen, else empty.
+pub fn name_of(pipe: HSteamPipe, user: HSteamUser, id: u64) -> String {
+    let listed = entry(pipe, user, id).map(|e| e.name);
+    listed
+        .filter(|n| !n.is_empty())
+        .or_else(|| crate::community::looked_up_name(id))
+        .unwrap_or_default()
 }
 
 /// Applies one change; false if refused.
@@ -366,15 +380,14 @@ extern "C" fn get_friend_persona_state(this: *mut Iface, id: u64) -> c_int {
 extern "C" fn get_friend_persona_name(this: *mut Iface, id: u64) -> *const c_char {
     guard("GetFriendPersonaName", c"".as_ptr(), || {
         let (pipe, user) = pipe_user(this);
-        let name = entry(pipe, user, id).map(|e| e.name).unwrap_or_default();
-        licensing::intern(&name)
+        licensing::intern(&name_of(pipe, user, id))
     })
 }
 
 extern "C" fn has_friend(this: *mut Iface, id: u64, flags: c_int) -> bool {
     guard("HasFriend", false, || {
         let (pipe, user) = pipe_user(this);
-        entry(pipe, user, id).is_some_and(|e| relationship_flag(e.relationship) & flags as u32 != 0)
+        entry(pipe, user, id).is_some_and(|e| has_flag(&e, flags as u32))
     })
 }
 
@@ -561,7 +574,10 @@ pub fn method(version: &str, name: &str) -> Option<Slot> {
         "GetMediumFriendAvatar" => medium_avatar as Slot,
         "GetLargeFriendAvatar" => large_avatar as Slot,
         "InviteUserToGame" => crate::invites::game_slot(),
-        _ => return crate::followers::method(name),
+        _ => {
+            return crate::followers::method(name)
+                .or_else(|| crate::community::method(number, name));
+        }
     };
     Some(slot)
 }

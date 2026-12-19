@@ -49,6 +49,12 @@ pub mod cmd {
     pub const FOLLOWER_COUNT: u8 = 191;
     pub const IS_FOLLOWING: u8 = 192;
     pub const FOLLOWING: u8 = 193;
+    pub const FRIEND_LEVEL: u8 = 194;
+    pub const USER_NAME: u8 = 195;
+    pub const CLAN_OFFICERS: u8 = 196;
+    pub const CLAN_ACTIVITY: u8 = 197;
+    pub const PLAYED_WITH: u8 = 198;
+    pub const PLAYED_WITH_LIST: u8 = 199;
 }
 
 /// How long answers stay fresh.
@@ -142,6 +148,13 @@ pub fn cached(pipe: HSteamPipe, user: HSteamUser, command: u8) -> Option<Vec<u8>
         },
     );
     body
+}
+
+/// Drops a kept answer.
+pub fn forget(command: u8) {
+    KEPT.lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .remove(&command);
 }
 
 #[cfg(test)]
