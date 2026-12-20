@@ -300,12 +300,13 @@ Details, the launch contract with Aurelia, and what is verified versus inferred 
 
 ## Releases
 
-Pushing a `v*` tag that matches the version in `Cargo.toml` runs `.github/workflows/release.yml`. It builds both Linux libraries on Ubuntu 24.04 and attaches them to a GitHub Release:
+Pushing a `v*` tag that matches the version in `Cargo.toml` runs `.github/workflows/release.yml`. It builds these files on Ubuntu 24.04 and attaches them to a GitHub Release:
 
 - `aureliaworks_linux_x86_64.so` (`sdk64`) and `aureliaworks_linux_i686.so` (`sdk32`)
+- `aureliaworks_windows_x86_64.dll` and `aureliaworks-host.exe`, for games under plain Wine and on macOS. Keep the helper's name: Aurelia accepts it only as `aureliaworks-host.exe`.
 - `SHA256SUMS`, with its cosign signature in `SHA256SUMS.sig` and `SHA256SUMS.pem`
 
-Check and install a downloaded library with:
+Check the downloads, then install each file with its own `--path`:
 
 ```
 sha256sum --check --ignore-missing SHA256SUMS

@@ -1,8 +1,8 @@
 name: aureliaworks Release
 
-# Builds the stand-in steamclient.so for 64-bit and 32-bit Linux and attaches
-# both to a GitHub Release, with signed SHA-256 checksums. Modelled on Aurelia's
-# release workflow.
+# Builds the stand-in steamclient.so for 64-bit and 32-bit Linux plus the 64-bit
+# Windows DLL and its helper for Wine, and attaches them to a GitHub Release with
+# signed SHA-256 checksums. Modelled on Aurelia's release workflow.
 #
 # Triggers on a pushed v* tag, which must match the version in Cargo.toml;
 # workflow_dispatch only builds, to test the workflow without tagging.
@@ -28,11 +28,22 @@ jobs:
         include:
           - name: linux-x86_64
             target: x86_64-unknown-linux-gnu
+            args: --lib
+            built: libsteamclient.so
             asset: aureliaworks_linux_x86_64.so
           - name: linux-i686
             target: i686-unknown-linux-gnu
+            args: --lib
+            built: libsteamclient.so
             asset: aureliaworks_linux_i686.so
             packages: gcc-multilib g++-multilib
+          - name: windows-x86_64
+            target: x86_64-pc-windows-gnu
+            args: --lib --bins
+            built: steamclient.dll
+            asset: aureliaworks_windows_x86_64.dll
+            helper: aureliaworks-host.exe
+            packages: gcc-mingw-w64-x86-64
 
     steps:
       # GameNetworkingSockets is a submodule.
@@ -64,43 +75,51 @@ jobs:
           key: ${{ matrix.name }}
           save-if: ${{ github.ref == 'refs/heads/dev' }}
 
-      - name: Build steamclient.so (release)
-        run: cargo build --release --locked --lib --target ${{ matrix.target }}
+      - name: Build the stand-in (release)
+        run: cargo build --release --locked ${{ matrix.args }} --target ${{ matrix.target }}
 
-      - name: Stage library as release asset
+      - name: Stage release assets
         run: |
           mkdir -p dist
-          install -m 644 "target/${{ matrix.target }}/release/libsteamclient.so" \
+          install -m 644 "target/${{ matrix.target }}/release/${{ matrix.built }}" \
             "dist/${{ matrix.asset }}"
+
+      # Aurelia accepts the helper only under this name.
+      - name: Stage Wine helper
+        if: matrix.helper
+        run: install -m 644 "target/${{ matrix.target }}/release/${{ matrix.helper }}" dist/
 
       # Aurelia refuses libraries without CreateInterface.
       - name: Check exports
         run: |
-          symbols="$(nm -D --defined-only "dist/${{ matrix.asset }}")"
+          case "${{ matrix.asset }}" in
+            *.dll) symbols="$(x86_64-w64-mingw32-objdump -p "dist/${{ matrix.asset }}" \
+              | sed -n '/Ordinal\/Name Pointer/,$p')" ;;
+            *) symbols="$(nm -D --defined-only "dist/${{ matrix.asset }}")" ;;
+          esac
           grep -w CreateInterface <<< "$symbols"
           if grep Aureliaworks_Test <<< "$symbols"; then
             echo "::error::built with test-hooks"
             exit 1
           fi
 
-      # The first job to finish creates the release; the other one attaches
-      # its library to it.
-      - name: Publish library to release
+      # The first job to finish creates the release; the rest attach their
+      # assets to it.
+      - name: Publish assets to release
         if: startsWith(github.ref, 'refs/tags/')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          asset="dist/${{ matrix.asset }}"
           # rc/beta/alpha/pre tags: prereleases.
           pre=()
           case "$GITHUB_REF_NAME" in
             *-rc*|*-beta*|*-alpha*|*-pre*) pre=(--prerelease) ;;
           esac
-          gh release create "$GITHUB_REF_NAME" "$asset" \
+          gh release create "$GITHUB_REF_NAME" dist/* \
             --repo "$GITHUB_REPOSITORY" \
             --title "aureliaworks $GITHUB_REF_NAME" \
             --generate-notes "${pre[@]}" \
-          || gh release upload "$GITHUB_REF_NAME" "$asset" --repo "$GITHUB_REPOSITORY" --clobber
+          || gh release upload "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --clobber
 
   checksums:
     name: Generate release checksums
@@ -117,14 +136,14 @@ jobs:
         run: |
           gh release download "$GITHUB_REF_NAME" \
             --repo "$GITHUB_REPOSITORY" \
-            --pattern '*.so' \
+            --pattern 'aureliaworks*' \
             --dir release-assets
 
       - name: Generate SHA256SUMS
         run: |
-          (cd release-assets && sha256sum -- *.so) > SHA256SUMS
+          (cd release-assets && sha256sum -- aureliaworks*) > SHA256SUMS
           cat SHA256SUMS
-          test "$(wc -l < SHA256SUMS)" -eq 2
+          test "$(wc -l < SHA256SUMS)" -eq 4
 
       - name: Install Cosign
         uses: sigstore/cosign-installer@v3
