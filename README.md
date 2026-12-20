@@ -100,7 +100,7 @@ The file methods work on the app's Cloud folder that the daemon names (`<Steam>/
 - Writes are on by default; `aurelia config aureliaworks --cloud-write off` makes `FileWrite` and `FileDelete` fail. `FileWrite` writes atomically and new files are uploaded by the after-exit sync.
 - `FileDelete` removes the local file and asks the daemon to delete the Cloud copy; both need the write switch. `FileForget` is refused, because a kept local file would be uploaded again after exit.
 - `FileShare` uploads the file if needed and completes with `RemoteStorageFileShareResult_t`. `UGCDownload` and `UGCDownloadToLocation` fetch a shared file through the daemon; `GetUGCDownloadProgress`, `GetUGCDetails` and `UGCRead` read it.
-- The old Workshop methods (`PublishWorkshopFile`, `UpdatePublishedFile*`, `GetPublishedFileDetails`, the `Enumerate*` calls, votes and subscriptions) complete with their own callbacks. Publishing needs `--workshop-publish on`. `UpdatePublishedFile` of version 005 takes a struct by value and stays a stub.
+- The old Workshop methods (`PublishWorkshopFile`, `UpdatePublishedFile*`, `GetPublishedFileDetails`, the `Enumerate*` calls, votes and subscriptions) complete with their own callbacks. Publishing is on by default; `--workshop-publish off` makes it fail. `UpdatePublishedFile` of version 005 takes a struct by value and stays a stub.
 - Without the daemon every call fails (false, 0 or an empty name).
 
 ## HTTP (`ISteamHTTP`)
@@ -124,7 +124,7 @@ The file methods work on the app's Cloud folder that the daemon names (`<Steam>/
 `STEAMINVENTORY_INTERFACE_V001` to `V003` use Steam's Inventory service through the daemon (IPC 205), always for the running game and the signed-in account.
 
 - **Reading** always works: all items, items by ID, item and definition properties (in the game's language), promo items on offer, prices in the account's currency, `InspectItem`. `SteamInventoryFullUpdate_t` is only posted when the inventory changed.
-- **Changes** are permanent, so they need `--stats-writes on`, like achievements: consume, exchange, split and combine stacks, promo items, playtime drops, item properties. With the switch off the result finishes as failed and the log says why.
+- **Changes** are permanent, so `--stats-writes off` blocks them, like achievements: consume, exchange, split and combine stacks, promo items, playtime drops, item properties. With the switch off the result finishes as failed and the log says why.
 - **Purchases** (`StartPurchase`) open Steam's checkout in a browser or go to an attached [launcher](docs/launcher-events.md). Nothing is bought without that approval. The stand-in then asks every 5 s, for up to 10 minutes, whether Steam has delivered the items, and posts them as a new result.
 
 Prices given only as Valve price points are known in US dollars alone. `SerializeResult` and `DeserializeResult` return false, because the signed form is not known; `GenerateItems` is refused and `TradeItems`, which Valve dropped, returns false. Items that arrive while no call is running (`NotifyNewItems`) show up with the next `GetAllItems`.
@@ -153,7 +153,7 @@ Prices given only as Valve price points are known in US dollars alone. `Serializ
 | Server list | Only after `SetAdvertiseServerActive` (or `EnableHeartbeats`, `SetActive`). Changes are sent at most once a second |
 | Queries | Info, players and rules, with Valve's challenge first. On the game's own socket through `HandleIncomingPacket` and `GetNextOutgoingPacket`, or on the query port given to `InitGameServer`, which fails when that port is taken |
 | Players | Tickets are checked by Steam in the server's session. The old `SendUserConnectAndAuthenticate` path posts `GSClientApprove_t` and `GSClientKick_t` |
-| Player stats | Read always; setting and storing need `--stats-writes on` |
+| Player stats | Read always; setting and storing unless `--stats-writes off` |
 
 Still stubs: `RequestUserGroupStatus`, `GetServerReputation`, `AssociateWithClan`, `ComputeNewPlayerCompatibility`, `GetGameplayStats`, `UpdateUserAvgRateStat` and Steam2 logins. Networking interfaces taken from a server pipe use the player's identity, not the server's.
 
@@ -167,13 +167,13 @@ Tickets from other players: `BeginAuthSession` sends the ticket and the claimed 
 
 The daemon checks the session of every connected game. When it is lost the game gets `SteamServersDisconnected_t` (103), and `SteamServersConnected_t` (101) once the same account is back; a game that started offline gets `SteamServerConnectFailure_t` (102) first. The connection to the daemon stays open through all of this. While a game runs, the daemon tries to log on again after 30 s, then at doubling intervals up to 10 minutes, and not at all after Steam refused the login. If the daemon itself stops, the game gets 103 and stays offline until it is restarted.
 
-Offline, `RequestCurrentStats` answers with the last stats the daemon saw for that account and game, and `StoreStats` (with `--stats-writes on`) is queued. The queue is sent when Steam is back, also after the game has closed, and only adds to what Steam has: achievements unlocked elsewhere stay unlocked. After five refusals by Steam the queue is dropped with a warning in the log.
+Offline, `RequestCurrentStats` answers with the last stats the daemon saw for that account and game, and `StoreStats` (unless `--stats-writes off`) is queued. The queue is sent when Steam is back, also after the game has closed, and only adds to what Steam has: achievements unlocked elsewhere stay unlocked. After five refusals by Steam the queue is dropped with a warning in the log.
 
 ## Stats and achievements
 
 `ISteamUserStats` versions 003 to 013 read the user's stats, achievements and achievement names from Steam through the daemon (`ClientGetUserStats` with the game's schema). `RequestCurrentStats` posts `UserStatsReceived_t`; version 013, which has no `RequestCurrentStats`, fetches when the game gets the interface. `RequestUserStats` reads another user's stats as an API call. `GetStat` checks the stat type like Steam does.
 
-Writes (`SetStat`, `SetAchievement`, `ClearAchievement`, `StoreStats`) only work when the user turned them on with `aurelia config aureliaworks --stats-writes on`; otherwise they return false and nothing is sent. `StoreStats` sends the changed stats and achievement masks with `ClientStoreUserStats2`, then posts `UserStatsStored_t` and one `UserAchievementStored_t` per new unlock. Values Steam rejects are reverted. `ResetAllStats` always returns false so a game can't wipe the account. `IndicateAchievementProgress` posts `UserAchievementStored_t` with the progress for a locked achievement; nothing is sent to Steam.
+Writes (`SetStat`, `SetAchievement`, `ClearAchievement`, `StoreStats`) work by default. With `aurelia config aureliaworks --stats-writes off` they return false and nothing is sent, which can make games unstable. `StoreStats` sends the changed stats and achievement masks with `ClientStoreUserStats2`, then posts `UserStatsStored_t` and one `UserAchievementStored_t` per new unlock. Values Steam rejects are reverted. `ResetAllStats` always returns false so a game can't wipe the account. `IndicateAchievementProgress` posts `UserAchievementStored_t` with the progress for a locked achievement; nothing is sent to Steam.
 
 Global data, all as API calls answered by Steam through the daemon:
 
@@ -225,11 +225,11 @@ All `ISteamUGC` versions (001 to 021) answer through the daemon:
 - `GetItemState`, `GetItemInstallInfo` and `GetItemDownloadInfo` read Aurelia's `appworkshop_<appid>.acf` and the content folder; `NeedsUpdate` compares the installed manifest with Steam's. Answers are cached for 2 s per item (not while downloading), and subscribing or downloading drops the entry.
 - `DownloadItem` has the daemon download the item with Aurelia's Workshop installer; the daemon pushes the result and the game gets `DownloadItemResult_t` and, on success, `ItemInstalled_t`.
 
-- Publishing needs `aurelia config aureliaworks --workshop-publish on`. `CreateItem` makes a private item; `StartItemUpdate` up to `SubmitItemUpdate` send title, description, language, metadata, tags, visibility, change note, key-value tags, content folder, preview image, additional previews, content descriptors and game version ranges. The daemon builds and uploads the content; `GetItemUpdateProgress` follows it. A missing content folder or preview makes the submit fail with `k_EResultFileNotFound` and changes nothing. Symbolic links in a content folder are skipped.
+- Publishing is on by default; `aurelia config aureliaworks --workshop-publish off` makes it fail. `CreateItem` makes a private item; `StartItemUpdate` up to `SubmitItemUpdate` send title, description, language, metadata, tags, visibility, change note, key-value tags, content folder, preview image, additional previews, content descriptors and game version ranges. The daemon builds and uploads the content; `GetItemUpdateProgress` follows it. A missing content folder or preview makes the submit fail with `k_EResultFileNotFound` and changes nothing. Symbolic links in a content folder are skipped.
 
 Struct sizes follow the interface version, because `SteamUGCQueryCompleted_t`, `SteamUGCDetails_t` and `ItemInstalled_t` grew over SDK releases. The layouts of 001 to 003, 011 and 019 are inferred from SDK header comments, not probed. Versions 002, 003 and 011 declare some methods with other parameters and get their own implementations.
 
-Votes, favorites, playtime tracking, item and app dependencies and `DeleteItem` go through typed daemon calls for the running game. `DeleteItem` needs `--workshop-publish on`. `BInitWorkshopForGameServer` stays a stub.
+Votes, favorites, playtime tracking, item and app dependencies and `DeleteItem` go through typed daemon calls for the running game. `DeleteItem` fails with `--workshop-publish off`. `BInitWorkshopForGameServer` stays a stub.
 
 With publishing off, `CreateItem` and `SubmitItemUpdate` fail with `k_EResultFail`.
 
