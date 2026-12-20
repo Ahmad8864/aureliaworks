@@ -1,0 +1,150 @@
+name: aureliaworks Release
+
+# Builds the stand-in steamclient.so for 64-bit and 32-bit Linux and attaches
+# both to a GitHub Release, with signed SHA-256 checksums. Modelled on Aurelia's
+# release workflow.
+#
+# Triggers on a pushed v* tag, which must match the version in Cargo.toml;
+# workflow_dispatch only builds, to test the workflow without tagging.
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux-x86_64
+            target: x86_64-unknown-linux-gnu
+            asset: aureliaworks_linux_x86_64.so
+          - name: linux-i686
+            target: i686-unknown-linux-gnu
+            asset: aureliaworks_linux_i686.so
+            packages: gcc-multilib g++-multilib
+
+    steps:
+      # GameNetworkingSockets is a submodule.
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+
+      - name: Check tag matches crate version
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          version="$(cargo pkgid | sed 's/.*[#@]//')"
+          test "$GITHUB_REF_NAME" = "v$version"
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake perl pkg-config ${{ matrix.packages }}
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.100.0"
+          targets: ${{ matrix.target }}
+
+      # After the toolchain: rustc is keyed.
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.name }}
+          save-if: ${{ github.ref == 'refs/heads/dev' }}
+
+      - name: Build steamclient.so (release)
+        run: cargo build --release --locked --lib --target ${{ matrix.target }}
+
+      - name: Stage library as release asset
+        run: |
+          mkdir -p dist
+          install -m 644 "target/${{ matrix.target }}/release/libsteamclient.so" \
+            "dist/${{ matrix.asset }}"
+
+      # Aurelia refuses libraries without CreateInterface.
+      - name: Check exports
+        run: |
+          symbols="$(nm -D --defined-only "dist/${{ matrix.asset }}")"
+          grep -w CreateInterface <<< "$symbols"
+          if grep Aureliaworks_Test <<< "$symbols"; then
+            echo "::error::built with test-hooks"
+            exit 1
+          fi
+
+      # The first job to finish creates the release; the other one attaches
+      # its library to it.
+      - name: Publish library to release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          asset="dist/${{ matrix.asset }}"
+          # rc/beta/alpha/pre tags: prereleases.
+          pre=()
+          case "$GITHUB_REF_NAME" in
+            *-rc*|*-beta*|*-alpha*|*-pre*) pre=(--prerelease) ;;
+          esac
+          gh release create "$GITHUB_REF_NAME" "$asset" \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "aureliaworks $GITHUB_REF_NAME" \
+            --generate-notes "${pre[@]}" \
+          || gh release upload "$GITHUB_REF_NAME" "$asset" --repo "$GITHUB_REPOSITORY" --clobber
+
+  checksums:
+    name: Generate release checksums
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - name: Download release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$GITHUB_REF_NAME" \
+            --repo "$GITHUB_REPOSITORY" \
+            --pattern '*.so' \
+            --dir release-assets
+
+      - name: Generate SHA256SUMS
+        run: |
+          (cd release-assets && sha256sum -- *.so) > SHA256SUMS
+          cat SHA256SUMS
+          test "$(wc -l < SHA256SUMS)" -eq 2
+
+      - name: Install Cosign
+        uses: sigstore/cosign-installer@v3
+
+      - name: Sign SHA256SUMS
+        run: |
+          cosign sign-blob SHA256SUMS \
+            --yes \
+            --output-signature SHA256SUMS.sig \
+            --output-certificate SHA256SUMS.pem
+          test -s SHA256SUMS.sig
+          test -s SHA256SUMS.pem
+
+      - name: Publish checksums and signatures
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "$GITHUB_REF_NAME" \
+            SHA256SUMS \
+            SHA256SUMS.sig \
+            SHA256SUMS.pem \
+            --repo "$GITHUB_REPOSITORY" \
+            --clobber
