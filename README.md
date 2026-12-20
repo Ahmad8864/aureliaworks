@@ -196,6 +196,12 @@ Avatars: `GetSmallFriendAvatar`, `GetMediumFriendAvatar` and `GetLargeFriendAvat
 
 Changes: the daemon diffs Steam's persona broadcasts and pushes them, so games get `PersonaStateChange_t` (name, status, online/offline, game, avatar) and, after a rich presence change, `FriendRichPresenceUpdate_t` once the new keys are fetched. Every overlay call that opens the browser instead posts `GameOverlayActivated_t` with active 1 and then 0, so games that pause behind the overlay resume.
 
+## Voice
+
+`ISteamUser` voice (versions 011 to 023) works without Steam's servers. `StartVoiceRecording` opens the default recording device through `libpulse-simple.so.0` (PulseAudio, or PipeWire's PulseAudio server); the library is loaded when a game first records. Silence is dropped, speech is encoded with Opus at 24 kHz, and `GetVoice` returns Steam's packet format, so players on the real client should hear it and the other way round. That is built from public descriptions of the format and has not been tried against the real client. `StopVoiceRecording` records for another 250 ms. `GetVoice` hands out as many whole frames as fit the buffer, and up to 5 s wait for a slow game.
+
+`DecompressVoice` decodes per speaker, conceals up to 10 lost frames and resamples to the requested rate (11025 Hz before version 015). Packets from very old clients (SILK) return `k_EVoiceResultUnsupportedCodec`. Without a microphone or the library, games get `k_EVoiceResultNoData` and the log says why. The Windows DLL decodes but does not record.
+
 ## In-game purchases
 
 Steam shows the purchase prompt (`ISteamMicroTxn`, started by the game's server with `InitTxn`) in the overlay, which Aurelia does not have. The daemon receives the prompt instead, opens Steam's web checkout for the order in a browser (or logs the link), and the stand-in logs it too. After approving there, run `aurelia microtxn approve <order>` (or `deny`); the daemon tells the game, which then gets `MicroTxnAuthorizationResponse_t` (152) on every pipe with a user. `aurelia microtxn list` shows waiting orders. The game's server still has to finalize the order with Steam, which only succeeds if it was approved on the checkout page, so the CLI step cannot buy anything by itself.

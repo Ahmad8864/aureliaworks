@@ -37,6 +37,7 @@ mod licensing;
 mod lobbies;
 pub mod log;
 mod matchmaking;
+mod microphone;
 mod microtxn;
 pub mod networking;
 #[cfg_attr(not(gns), allow(dead_code))]
@@ -64,4 +65,6 @@ mod ugc_social;
 mod user;
 mod user_stats;
 mod utils;
+mod voice;
+mod voice_codec;
 mod workshop;

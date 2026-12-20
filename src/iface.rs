@@ -111,6 +111,7 @@ fn implemented(version: &str, method: &str) -> Option<Slot> {
         user::method(method)
             .or_else(|| auth_tickets::method(version, method))
             .or_else(|| crate::account::method(method))
+            .or_else(|| crate::voice::method(version, method))
             .or_else(|| auth_sessions::method(method))
     } else if version.starts_with("SteamGameServerStats") {
         crate::game_server_stats::method(method)

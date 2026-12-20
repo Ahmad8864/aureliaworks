@@ -100,8 +100,8 @@ fn loaded_so_serves_pipes_users_and_callbacks() {
         this: steam_user,
         version: "SteamUser021",
     };
-    let voice = unsafe { user_obj.slot::<AnyCall>("GetAvailableVoice")(steam_user) };
-    assert_eq!(voice, 0, "stubs fail closed");
+    let badge = unsafe { user_obj.slot::<AnyCall>("GetGameBadgeLevel")(steam_user) };
+    assert_eq!(badge, 0, "stubs fail closed");
     #[cfg(target_arch = "x86")]
     i386::check_struct_returns(&client, &user_obj, user, pipe);
 
@@ -154,7 +154,7 @@ fn loaded_so_serves_pipes_users_and_callbacks() {
 
     let text = std::fs::read_to_string(&log).unwrap();
     assert!(
-        text.contains("unimplemented: SteamUser021::GetAvailableVoice"),
+        text.contains("unimplemented: SteamUser021::GetGameBadgeLevel"),
         "{text}"
     );
     assert!(text.contains("missing interface: SteamNope001"), "{text}");
