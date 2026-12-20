@@ -49,7 +49,7 @@ fn text_at(b: &[u8], at: usize) -> &str {
 #[test]
 fn layouts_by_version() {
     let l = |v: &str| layout(v).map(|l| (l.query_completed, l.details, l.item_installed));
-    assert_eq!(l("STEAMUGC_INTERFACE_VERSION001"), Some((24, 9764, 12)));
+    assert_eq!(l("STEAMUGC_INTERFACE_VERSION001"), Some((24, 9760, 12)));
     assert_eq!(l("STEAMUGC_INTERFACE_VERSION004"), Some((24, 9764, 12)));
     assert_eq!(l("STEAMUGC_INTERFACE_VERSION010"), Some((24, 9764, 12)));
     assert_eq!(l("STEAMUGC_INTERFACE_VERSION011"), Some((280, 9764, 12)));

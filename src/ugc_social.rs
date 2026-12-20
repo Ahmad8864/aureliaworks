@@ -246,7 +246,7 @@ extern "C" fn eula_status(this: *mut Iface) -> SteamApiCall {
 }
 
 /// `SteamUGCRequestUGCDetailsResult_t` bytes.
-fn details_result(reply: &ipc::Reply, size: usize) -> Vec<u8> {
+fn details_result(reply: &ipc::Reply, layout: workshop::Layout) -> Vec<u8> {
     let page = reply.as_ref().ok().and_then(|b| UgcPage::parse(b));
     let mut item = page
         .and_then(|p| p.items.into_iter().next())
@@ -254,9 +254,9 @@ fn details_result(reply: &ipc::Reply, size: usize) -> Vec<u8> {
     if item.result == 0 {
         item.result = eresult::FAIL;
     }
-    let mut out = workshop::details_bytes(&item, size);
+    let mut out = workshop::details_bytes(&item, layout.details);
     // Cached flag, padded.
-    out.resize(size + crate::pack::PACK, 0);
+    out.resize(layout.details_result, 0);
     out
 }
 
@@ -272,7 +272,7 @@ extern "C" fn request_details(this: *mut Iface, id: u64, _max_age: u32) -> Steam
             ..Spec::default()
         };
         let payload = spec.payload();
-        let build = move |reply: &ipc::Reply| details_result(reply, layout.details);
+        let build = move |reply: &ipc::Reply| details_result(reply, layout);
         ipc::api_call(
             pipe,
             user,
@@ -347,8 +347,12 @@ mod tests {
 
     #[test]
     fn missing_details_fail() {
-        let b = details_result(&Err(ipc::Error::Timeout), 9764);
-        assert_eq!(b.len(), by_os(9768, 9772));
+        let version = |n| workshop::layout(&format!("STEAMUGC_INTERFACE_VERSION{n}"));
+        let b = details_result(&Err(ipc::Error::Timeout), version("012").unwrap());
+        assert_eq!(b.len(), by_os(9768, 9784));
+        // 001 has no cached flag.
+        let first = details_result(&Err(ipc::Error::Timeout), version("001").unwrap());
+        assert_eq!(first.len(), by_os(9760, 9768));
         assert_eq!(b[8], 2);
     }
 

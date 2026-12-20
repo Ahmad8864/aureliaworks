@@ -1,4 +1,6 @@
 //! Proton `steamclient_init_registry` call replay.
+//!
+//! Same calls in Proton 11.0.
 #![cfg(target_os = "linux")]
 
 mod common;

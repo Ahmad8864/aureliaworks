@@ -69,6 +69,8 @@ pub struct Layout {
     pub query_completed: usize,
     pub details: usize,
     pub item_installed: usize,
+    /// `SteamUGCRequestUGCDetailsResult_t` size.
+    pub details_result: usize,
 }
 
 /// Sizes by `STEAMUGC_INTERFACE_VERSION`.
@@ -79,9 +81,11 @@ pub fn layout(version: &str) -> Option<Layout> {
         .ok()?;
     let old = (by_os(9764, 9776), by_os(12, 16));
     let new = (by_os(9772, 9784), by_os(28, 32));
+    // No child count, no cached flag.
+    let first = (by_os(9760, 9768), by_os(12, 16));
     let (query_completed, (details, item_installed)) = match n {
-        // 001-003 inferred from later headers.
-        1..=10 => (24, old),
+        1 => (24, first),
+        2..=10 => (24, old),
         11..=18 => (280, old),
         19..=21 => (280, new),
         _ => return None,
@@ -90,6 +94,11 @@ pub fn layout(version: &str) -> Option<Layout> {
         query_completed,
         details,
         item_installed,
+        details_result: if n == 1 {
+            details
+        } else {
+            details + crate::pack::PACK
+        },
     })
 }
 

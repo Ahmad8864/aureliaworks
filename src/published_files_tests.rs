@@ -85,21 +85,12 @@ fn vote_layouts() {
 
 #[test]
 fn every_tabled_method_is_served() {
-    // By-value struct and server calls.
-    let skipped = [
-        "UpdatePublishedFile",
-        "GetFileListFromServer",
-        "FileFetch",
-        "FilePersist",
-        "SynchronizeToClient",
-        "SynchronizeToServer",
-        "ResetFileRequestState",
-    ];
+    // Version 005 passes a struct.
     for n in 3..=16 {
         let version = format!("STEAMREMOTESTORAGE_INTERFACE_VERSION{n:03}");
         for name in aureliaworks_abi::slots(&version).unwrap() {
             let served = crate::remote_storage::method(&version, name).is_some();
-            assert_eq!(served, !skipped.contains(name), "{version} {name}");
+            assert_eq!(served, *name != "UpdatePublishedFile", "{version} {name}");
         }
     }
 }

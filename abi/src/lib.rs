@@ -263,6 +263,7 @@ pub const VTABLES: &[(&str, &[&str])] = &[
             "GetISteamApps",
             "GetISteamNetworking",
             "SetWarningMessageHook",
+            "GetISteamRemoteStorage",
         ],
     ),
     (
@@ -344,7 +345,6 @@ pub const VTABLES: &[(&str, &[&str])] = &[
             "GetIPCCallCount",
             "SetWarningMessageHook",
             "BShutdownIfAllPipesClosed",
-            "GetISteamPS3OverlayRender",
             "GetISteamHTTP",
         ],
     ),
@@ -375,7 +375,6 @@ pub const VTABLES: &[(&str, &[&str])] = &[
             "GetIPCCallCount",
             "SetWarningMessageHook",
             "BShutdownIfAllPipesClosed",
-            "GetISteamPS3OverlayRender",
             "GetISteamHTTP",
         ],
     ),
@@ -405,7 +404,6 @@ pub const VTABLES: &[(&str, &[&str])] = &[
             "GetIPCCallCount",
             "SetWarningMessageHook",
             "BShutdownIfAllPipesClosed",
-            "GetISteamPS3OverlayRender",
             "GetISteamHTTP",
             "GetISteamUnifiedMessages",
             "GetISteamController",
@@ -438,7 +436,6 @@ pub const VTABLES: &[(&str, &[&str])] = &[
             "GetIPCCallCount",
             "SetWarningMessageHook",
             "BShutdownIfAllPipesClosed",
-            "GetISteamPS3OverlayRender",
             "GetISteamHTTP",
             "GetISteamUnifiedMessages",
             "GetISteamController",
@@ -474,7 +471,6 @@ pub const VTABLES: &[(&str, &[&str])] = &[
             "GetIPCCallCount",
             "SetWarningMessageHook",
             "BShutdownIfAllPipesClosed",
-            "GetISteamPS3OverlayRender",
             "GetISteamHTTP",
             "GetISteamUnifiedMessages",
             "GetISteamController",
@@ -509,7 +505,6 @@ pub const VTABLES: &[(&str, &[&str])] = &[
             "GetIPCCallCount",
             "SetWarningMessageHook",
             "BShutdownIfAllPipesClosed",
-            "GetISteamPS3OverlayRender",
             "GetISteamHTTP",
             "GetISteamUnifiedMessages",
             "GetISteamController",
@@ -545,7 +540,6 @@ pub const VTABLES: &[(&str, &[&str])] = &[
             "GetIPCCallCount",
             "SetWarningMessageHook",
             "BShutdownIfAllPipesClosed",
-            "GetISteamPS3OverlayRender",
             "GetISteamHTTP",
             "GetISteamUnifiedMessages",
             "GetISteamController",
@@ -2565,7 +2559,6 @@ pub const VTABLES: &[(&str, &[&str])] = &[
             "BGetDLCDataByIndex",
             "InstallDLC",
             "UninstallDLC",
-            "RegisterActivationCode",
         ],
     ),
     (
@@ -2591,7 +2584,6 @@ pub const VTABLES: &[(&str, &[&str])] = &[
             "GetInstalledDepots",
             "GetAppInstallDir",
             "BIsAppInstalled",
-            "RegisterActivationCode",
         ],
     ),
     (
@@ -2619,7 +2611,6 @@ pub const VTABLES: &[(&str, &[&str])] = &[
             "BIsAppInstalled",
             "GetAppOwner",
             "GetLaunchQueryParam",
-            "RegisterActivationCode",
         ],
     ),
     (
@@ -2817,10 +2808,6 @@ pub const VTABLES: &[(&str, &[&str])] = &[
             "IsOverlayEnabled",
             "BOverlayNeedsPresent",
             "CheckFileSignature",
-            "PostPS3SysutilCallback",
-            "BIsReadyToShutdown",
-            "BIsPSNOnline",
-            "SetPSNGameBootInviteStrings",
             "ShowGamepadTextInput",
             "GetEnteredGamepadTextLength",
             "GetEnteredGamepadTextInput",
@@ -2849,10 +2836,6 @@ pub const VTABLES: &[(&str, &[&str])] = &[
             "IsOverlayEnabled",
             "BOverlayNeedsPresent",
             "CheckFileSignature",
-            "PostPS3SysutilCallback",
-            "BIsReadyToShutdown",
-            "BIsPSNOnline",
-            "SetPSNGameBootInviteStrings",
             "ShowGamepadTextInput",
             "GetEnteredGamepadTextLength",
             "GetEnteredGamepadTextInput",
@@ -3356,12 +3339,6 @@ pub const VTABLES: &[(&str, &[&str])] = &[
             "UGCRead",
             "GetCachedUGCCount",
             "GetCachedUGCHandle",
-            "GetFileListFromServer",
-            "FileFetch",
-            "FilePersist",
-            "SynchronizeToClient",
-            "SynchronizeToServer",
-            "ResetFileRequestState",
             "PublishWorkshopFile",
             "CreatePublishedFileUpdateRequest",
             "UpdatePublishedFileFile",
@@ -3422,12 +3399,6 @@ pub const VTABLES: &[(&str, &[&str])] = &[
             "UGCRead",
             "GetCachedUGCCount",
             "GetCachedUGCHandle",
-            "GetFileListFromServer",
-            "FileFetch",
-            "FilePersist",
-            "SynchronizeToClient",
-            "SynchronizeToServer",
-            "ResetFileRequestState",
             "PublishWorkshopFile",
             "CreatePublishedFileUpdateRequest",
             "UpdatePublishedFileFile",
@@ -3485,12 +3456,6 @@ pub const VTABLES: &[(&str, &[&str])] = &[
             "UGCRead",
             "GetCachedUGCCount",
             "GetCachedUGCHandle",
-            "GetFileListFromServer",
-            "FileFetch",
-            "FilePersist",
-            "SynchronizeToClient",
-            "SynchronizeToServer",
-            "ResetFileRequestState",
             "PublishWorkshopFile",
             "CreatePublishedFileUpdateRequest",
             "UpdatePublishedFileFile",
@@ -3873,12 +3838,6 @@ pub const VTABLES: &[(&str, &[&str])] = &[
             "UGCRead",
             "GetCachedUGCCount",
             "GetCachedUGCHandle",
-            "GetFileListFromServer",
-            "FileFetch",
-            "FilePersist",
-            "SynchronizeToClient",
-            "SynchronizeToServer",
-            "ResetFileRequestState",
             "PublishFile",
             "PublishWorkshopFile",
             "UpdatePublishedFile",
@@ -4315,10 +4274,6 @@ pub const VTABLES: &[(&str, &[&str])] = &[
             "GetGlobalStatDouble",
             "GetGlobalStatHistoryInt64",
             "GetGlobalStatHistoryDouble",
-            "InstallPS3Trophies",
-            "GetTrophySpaceRequiredBeforeInstall",
-            "SetUserStatsData",
-            "GetUserStatsData",
         ],
     ),
     (
@@ -7207,8 +7162,6 @@ pub const VTABLES: &[(&str, &[&str])] = &[
             "GetIdentity",
             "InitAuthentication",
             "GetAuthenticationStatus",
-            "GetCertificateRequest",
-            "SetCertificate",
             "ReceivedRelayAuthTicket",
             "FindRelayAuthTicketForServer",
             "ConnectToHostedDedicatedServer",
@@ -7245,8 +7198,6 @@ pub const VTABLES: &[(&str, &[&str])] = &[
             "GetIdentity",
             "InitAuthentication",
             "GetAuthenticationStatus",
-            "GetCertificateRequest",
-            "SetCertificate",
             "ReceivedRelayAuthTicket",
             "FindRelayAuthTicketForServer",
             "ConnectToHostedDedicatedServer",
@@ -7294,8 +7245,6 @@ pub const VTABLES: &[(&str, &[&str])] = &[
             "GetGameCoordinatorServerLogin",
             "ConnectP2PCustomSignaling",
             "ReceivedP2PCustomSignal",
-            "GetCertificateRequest",
-            "SetCertificate",
         ],
     ),
     (
@@ -8199,16 +8148,16 @@ mod tests {
     #[test]
     fn client_slot_counts_match_headers() {
         let expected = [
-            (7, 21),
+            (7, 22),
             (8, 21),
             (9, 22),
-            (10, 25),
-            (11, 26),
-            (12, 28),
-            (13, 31),
-            (14, 30),
-            (15, 31),
-            (16, 35),
+            (10, 24),
+            (11, 25),
+            (12, 27),
+            (13, 30),
+            (14, 29),
+            (15, 30),
+            (16, 34),
             (17, 37),
             (18, 40),
             (19, 41),
@@ -8254,8 +8203,8 @@ mod tests {
             ("SteamUtils002", 14),
             ("STEAMAPPTICKET_INTERFACE_VERSION001", 1),
             ("STEAMREMOTESTORAGE_INTERFACE_VERSION016", 59),
-            ("STEAMREMOTESTORAGE_INTERFACE_VERSION014", 61),
-            ("STEAMREMOTESTORAGE_INTERFACE_VERSION012", 58),
+            ("STEAMREMOTESTORAGE_INTERFACE_VERSION014", 55),
+            ("STEAMREMOTESTORAGE_INTERFACE_VERSION012", 52),
             ("STEAMREMOTESTORAGE_INTERFACE_VERSION003", 20),
             ("STEAMREMOTESTORAGE_INTERFACE_VERSION002", 7),
             ("STEAMREMOTESTORAGE_INTERFACE_VERSION001", 8),
@@ -8284,7 +8233,7 @@ mod tests {
             (8, 31),
             (9, 32),
             (10, 41),
-            (11, 47),
+            (11, 43),
             (12, 45),
             (13, 44),
         ];
@@ -8310,6 +8259,34 @@ mod tests {
                 "GetAchievementProgressLimitsFloat"
             ]
         );
+    }
+
+    /// SDK headers hide these on PC.
+    #[test]
+    fn console_and_server_methods_take_no_slot() {
+        let hidden = [
+            "GetISteamPS3OverlayRender",
+            "PostPS3SysutilCallback",
+            "InstallPS3Trophies",
+            "RegisterActivationCode",
+            "GetFileListFromServer",
+            "ResetFileRequestState",
+        ];
+        for (version, table) in VTABLES {
+            for name in hidden {
+                assert!(!table.contains(&name), "{version}::{name}");
+            }
+        }
+        for n in [10, 12, 13, 14, 15, 16] {
+            let table = slots(&format!("SteamClient{n:03}")).unwrap();
+            assert_eq!(table[23], "GetISteamHTTP", "SteamClient{n:03}");
+        }
+        assert_eq!(slots("SteamUtils005").unwrap()[20], "ShowGamepadTextInput");
+        for n in [3, 4] {
+            let version = format!("SteamNetworkingSockets{n:03}");
+            let table = slots(&version).unwrap();
+            assert!(!table.contains(&"SetCertificate"), "{version}");
+        }
     }
 
     #[test]

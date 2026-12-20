@@ -170,7 +170,6 @@ pub fn method(name: &str) -> Option<Slot> {
         "SetLocalIPBinding" => set_local_ip_binding as Slot,
         "ReleaseUser" => release_user as Slot,
         "GetISteamUtils" => get_isteam_utils as Slot,
-        "GetISteamPS3OverlayRender" => return None,
         n if n.starts_with("GetISteam") || n == "DEPRECATED_GetISteamUnifiedMessages" => {
             get_interface as Slot
         }
