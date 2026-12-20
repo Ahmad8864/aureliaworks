@@ -12,6 +12,8 @@ Set `AURELIAWORKS_LOG=/path/to/file` to append the log to a file (the old name `
 
 Set `AURELIAWORKS_TRACE=1` to log every interface call and its return value (`call #n version::method (slot i)`, then `ret #n … = value`). It is off by default and costs nothing then. The first 20 calls of a method are logged, then every 1000th. Not traced: interfaces without a method table, and the networking objects served directly by GameNetworkingSockets.
 
+To compare the stand-in's answers with Valve's client method by method, see [docs/conformance.md](docs/conformance.md).
+
 ## Interfaces that need Valve's client
 
 Some interfaces draw, record or stream inside Valve's client, which is not there. They answer "not available" on purpose and log that once per version:

@@ -1,0 +1,3 @@
+# Differences from Valve's client we accept.
+# One per line: <version or family>::<method>(<args>) <reason>
+# Nobody has recorded a Valve run yet, so this is empty.

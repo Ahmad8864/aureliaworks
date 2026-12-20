@@ -1,0 +1,12 @@
+[package]
+name = "aureliaworks-probe"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88.0"
+license = "GPL-3.0-or-later"
+description = "Compares the stand-in's answers with Valve's steamclient.so"
+publish = false
+
+[target.'cfg(all(target_os = "linux", target_arch = "x86_64"))'.dependencies]
+aureliaworks-abi = { path = "../abi" }
+libc = "0.2"
