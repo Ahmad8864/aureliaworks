@@ -298,6 +298,20 @@ Differences from the `.so`:
 
 Details, the launch contract with Aurelia, and what is verified versus inferred are in `docs/windows-dll.md`.
 
+## Releases
+
+Pushing a `v*` tag that matches the version in `Cargo.toml` runs `.github/workflows/release.yml`. It builds both Linux libraries on Ubuntu 24.04 and attaches them to a GitHub Release:
+
+- `aureliaworks_linux_x86_64.so` (`sdk64`) and `aureliaworks_linux_i686.so` (`sdk32`)
+- `SHA256SUMS`, with its cosign signature in `SHA256SUMS.sig` and `SHA256SUMS.pem`
+
+Check and install a downloaded library with:
+
+```
+sha256sum --check --ignore-missing SHA256SUMS
+aurelia config aureliaworks --path aureliaworks_linux_x86_64.so
+```
+
 ## Building for the Steam Runtime
 
 Built against the build host's glibc and aimed at current distributions only. Inside Steam Runtime containers this still loads, because pressure-vessel uses the host glibc when it is newer than the runtime's.
