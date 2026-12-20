@@ -473,14 +473,19 @@ fn missing_subscriptions(u: &Ugc) {
     installed(44);
     installed(45);
     assert_eq!((count(), asks(44)), (3, 1), "looked up once");
-    SUBSCRIBED.lock().unwrap().clear();
+    let unsubscribe = |id: u64| {
+        let call = unsafe { u.f::<ById>("UnsubscribeItem")(u.obj.this, id) };
+        u.result(call, 1315, 12);
+    };
+    [44, 42, 45].into_iter().for_each(unsubscribe);
 
-    // Subscribed by the game.
+    // Subscribed; Steam's list lags behind.
     let sub = unsafe { u.f::<ById>("SubscribeItem")(u.obj.this, 46) };
     assert_eq!(u32_at(&u.result(sub, 1313, 12).0, 0), 1);
+    SUBSCRIBED.lock().unwrap().clear();
     installed(46);
-    let unsub = unsafe { u.f::<ById>("UnsubscribeItem")(u.obj.this, 46) };
-    u.result(unsub, 1315, 12);
+    assert_eq!(count(), 1);
+    unsubscribe(46);
     assert_eq!(count(), 0);
 }
 

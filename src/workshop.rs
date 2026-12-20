@@ -504,7 +504,13 @@ pub fn set_subscribed(
         let result = if reply.is_ok() {
             if let Some(d) = ipc::current() {
                 let mut c = cache(&d);
-                c.subscribed = None;
+                // Steam's list may lag behind.
+                if let Some(ids) = &mut c.subscribed {
+                    ids.retain(|s| *s != id);
+                    if on {
+                        ids.push(id);
+                    }
+                }
                 c.states.remove(&id);
                 c.waiting.retain(|w| w.id != id);
             }
