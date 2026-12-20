@@ -59,6 +59,7 @@ pub mod state;
 mod stats;
 mod stubs;
 mod timeline;
+mod timing;
 mod trace;
 mod ugc;
 mod ugc_social;

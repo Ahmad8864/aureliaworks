@@ -8,7 +8,7 @@ Built as `libsteamclient.so`; Aurelia places it at `~/.steam/sdk64/steamclient.s
 
 ## Logging
 
-Set `AURELIAWORKS_LOG=/path/to/file` to append the log to a file (the old name `AURELIA_STEAMWORKS_LOG` still works and logs a deprecation note); otherwise it goes to stderr. Calls to interfaces that are not implemented yet are logged once each, so the log shows what a game needs. When a game creates `ISteamNetworking`, `ISteamNetworkingSockets` or `ISteamNetworkingMessages`, the log warns once that its multiplayer may not connect, since there is no Steam Datagram Relay and P2P only works over direct or ICE paths.
+Set `AURELIAWORKS_LOG=/path/to/file` to append the log to a file (the old name `AURELIA_STEAMWORKS_LOG` still works and logs a deprecation note); otherwise it goes to stderr. Calls to interfaces that are not implemented yet are logged once each, so the log shows what a game needs. During the first 60 seconds it also has `timing:` lines: how long the daemon took to accept the connection, the first answer to each request and every answer over 250 ms, and whether the game was blocked meanwhile. When a game creates `ISteamNetworking`, `ISteamNetworkingSockets` or `ISteamNetworkingMessages`, the log warns once that its multiplayer may not connect, since there is no Steam Datagram Relay and P2P only works over direct or ICE paths.
 
 Set `AURELIAWORKS_TRACE=1` to log every interface call and its return value (`call #n version::method (slot i)`, then `ret #n … = value`). It is off by default and costs nothing then. The first 20 calls of a method are logged, then every 1000th. Not traced: interfaces without a method table, and the networking objects served directly by GameNetworkingSockets.
 

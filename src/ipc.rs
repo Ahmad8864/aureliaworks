@@ -8,7 +8,7 @@ use std::fmt;
 use std::io::{Read, Write};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, mpsc};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use aureliaworks_abi::{API_CALL_INVALID, HSteamPipe, HSteamUser, SteamApiCall};
 
@@ -1053,9 +1053,26 @@ impl Waiter {
     }
 }
 
+/// A request without its answer.
+struct Pending {
+    waiter: Waiter,
+    command: u8,
+    sent: Instant,
+}
+
+impl Pending {
+    fn new(command: u8, waiter: Waiter) -> Self {
+        Self {
+            waiter,
+            command,
+            sent: Instant::now(),
+        }
+    }
+}
+
 #[derive(Default)]
 struct Shared {
-    pending: Mutex<HashMap<u32, Waiter>>,
+    pending: Mutex<HashMap<u32, Pending>>,
     alive: AtomicBool,
     pushes: Mutex<VecDeque<Push>>,
     /// We hung up ourselves.
@@ -1100,10 +1117,12 @@ fn route_response(shared: &Shared, payload: &mut [u8]) -> bool {
     let Some((id, reply)) = decoded else {
         return false;
     };
-    let waiter = lock(&shared.pending).remove(&id);
-    match waiter {
-        Some(waiter) => {
-            waiter.deliver(reply);
+    let pending = lock(&shared.pending).remove(&id);
+    match pending {
+        Some(p) => {
+            let (took, blocked) = (p.sent.elapsed(), matches!(p.waiter, Waiter::Sync(_)));
+            p.waiter.deliver(reply);
+            crate::timing::answered(p.command, took, blocked);
             true
         }
         // Requester gave up: wipe.
@@ -1160,7 +1179,7 @@ fn read_loop(mut stream: Stream, shared: Arc<Shared>) {
     let drained: Vec<Waiter> = {
         let mut pending = lock(&shared.pending);
         shared.alive.store(false, Ordering::SeqCst);
-        pending.drain().map(|(_, w)| w).collect()
+        pending.drain().map(|(_, p)| p.waiter).collect()
     };
     log::line("daemon connection closed");
     if !shared.closing.load(Ordering::SeqCst) {
@@ -1266,12 +1285,12 @@ impl Daemon {
             if !self.is_alive() {
                 return Err((Error::Disconnected, waiter));
             }
-            pending.insert(id, waiter);
+            pending.insert(id, Pending::new(command, waiter));
         }
         let payload = request_payload(id, app_id, pipe, user, command, body);
         let sent = write_frame(&mut *lock(&self.writer), frame::REQUEST, &payload);
         if sent.is_err()
-            && let Some(waiter) = lock(&self.shared.pending).remove(&id)
+            && let Some(Pending { waiter, .. }) = lock(&self.shared.pending).remove(&id)
         {
             return Err((Error::Disconnected, waiter));
         }
@@ -1301,6 +1320,7 @@ impl Daemon {
             Ok(sealed) => sealed.open(),
             Err(_) => {
                 lock(&self.shared.pending).remove(&id);
+                crate::timing::answered(command, REQUEST_TIMEOUT, true);
                 Err(Error::Timeout)
             }
         }
@@ -1355,7 +1375,9 @@ pub fn ensure_connected() -> Result<Arc<Daemon>, Error> {
     }
     *slot = None;
     let app_id = app_id_from_env().ok_or_else(|| Error::Refused("no SteamAppId".into()))?;
+    let started = Instant::now();
     let daemon = connect_default(app_id)?;
+    crate::timing::connected(started.elapsed());
     log::line(&format!("connected to daemon for app {app_id}"));
     *slot = Some(Arc::clone(&daemon));
     Ok(daemon)

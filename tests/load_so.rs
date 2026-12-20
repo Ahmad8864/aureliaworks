@@ -171,6 +171,8 @@ fn loaded_so_serves_pipes_users_and_callbacks() {
         "{text}"
     );
     assert!(text.contains("connected to daemon for app 480"), "{text}");
+    assert!(text.contains("timing: welcome "), "{text}");
+    assert!(text.contains("(game waited), answered "), "{text}");
     assert!(
         !text.contains("game created SteamNetworkingSockets"),
         "{text}"

@@ -392,13 +392,13 @@ fn orphan_and_late_replies_are_wiped() {
     // Receiver gone: handover lost.
     let (tx, rx) = std::sync::mpsc::channel();
     drop(rx);
-    lock(&shared.pending).insert(6, Waiter::Sync(tx));
+    lock(&shared.pending).insert(6, Pending::new(1, Waiter::Sync(tx)));
     let mut frame = ok_frame(6, b"secret");
     assert!(route_response(&shared, &mut frame));
     assert!(frame.iter().all(|&b| b == 0));
     // Live receiver gets the bytes.
     let (tx, rx) = std::sync::mpsc::channel();
-    lock(&shared.pending).insert(7, Waiter::Sync(tx));
+    lock(&shared.pending).insert(7, Pending::new(1, Waiter::Sync(tx)));
     let mut frame = ok_frame(7, b"cert");
     assert!(route_response(&shared, &mut frame));
     assert_eq!(rx.recv().unwrap().open(), Ok(b"cert".to_vec()));
