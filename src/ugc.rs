@@ -645,21 +645,25 @@ extern "C" fn accept_setter(_this: *mut Iface, handle: u64) -> bool {
 extern "C" fn subscribe(this: *mut Iface, id: u64) -> SteamApiCall {
     guard("SubscribeItem", 0, || {
         let (pipe, user) = pipe_user(this);
-        workshop::set_subscribed(pipe, user, id, true)
+        workshop::set_subscribed(pipe, user, id, true, layout_of(this))
     })
 }
 
 extern "C" fn unsubscribe(this: *mut Iface, id: u64) -> SteamApiCall {
     guard("UnsubscribeItem", 0, || {
         let (pipe, user) = pipe_user(this);
-        workshop::set_subscribed(pipe, user, id, false)
+        workshop::set_subscribed(pipe, user, id, false, None)
     })
 }
 
 extern "C" fn num_subscribed(this: *mut Iface) -> u32 {
     guard("GetNumSubscribedItems", 0, || {
         let (pipe, user) = pipe_user(this);
-        u32::try_from(workshop::subscribed(pipe, user).len()).unwrap_or(u32::MAX)
+        let ids = workshop::subscribed(pipe, user);
+        if let Some(layout) = layout_of(this) {
+            workshop::fetch_missing(pipe, user, &ids, layout);
+        }
+        u32::try_from(ids.len()).unwrap_or(u32::MAX)
     })
 }
 

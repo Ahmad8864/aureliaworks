@@ -364,6 +364,8 @@ fn workshop_queries_subscriptions_downloads() {
 
     publishing(&u);
 
+    missing_subscriptions(&u);
+
     // Subscriptions.
     let sub = unsafe { u.f::<ById>("SubscribeItem")(u.obj.this, 42) };
     let (bytes, failed) = u.result(sub, 1313, 12);
@@ -392,6 +394,7 @@ fn workshop_queries_subscriptions_downloads() {
         unsafe { u.f::<State>("GetItemState")(u.obj.this, 42) },
         1 | 4
     );
+    let asked = asks(42);
     assert_eq!(unsafe { u.f::<State>("GetItemState")(u.obj.this, 43) }, 0);
     let (mut size, mut ts) = (0u64, 0u32);
     let mut folder = [0 as c_char; 32];
@@ -403,15 +406,7 @@ fn workshop_queries_subscriptions_downloads() {
         Ok("/w/42")
     );
     assert!(!unsafe { install(u.obj.this, 43, &mut size, folder.as_mut_ptr(), 32, &mut ts) });
-    let asks = |id: u64| {
-        STATE_ASKS
-            .lock()
-            .unwrap()
-            .iter()
-            .filter(|i| **i == id)
-            .count()
-    };
-    assert_eq!(asks(42), 1, "state cached between calls");
+    assert_eq!(asks(42), asked, "state cached between calls");
     let download = u.f::<Download>("DownloadItem");
     assert!(unsafe { download(u.obj.this, 42, true) });
     let result = u.wait(3406);
@@ -456,6 +451,37 @@ fn workshop_queries_subscriptions_downloads() {
     assert_eq!((u32_at(&bytes, 0), failed), (3, true));
 
     let _ = std::fs::remove_file(&socket);
+}
+
+fn asks(id: u64) -> usize {
+    let asked = STATE_ASKS.lock().unwrap();
+    asked.iter().filter(|i| **i == id).count()
+}
+
+/// Subscribed items download by themselves.
+fn missing_subscriptions(u: &Ugc) {
+    let count = || unsafe { u.f::<Count>("GetNumSubscribedItems")(u.obj.this) };
+    let installed = |id: u64| {
+        let result = u.wait(3406);
+        assert_eq!(result[4..12], id.to_le_bytes());
+        assert_eq!(u32_at(&result, 12), 1);
+        assert_eq!(u.wait(3405).len(), 28);
+    };
+    // Subscribed earlier; one is installed.
+    *SUBSCRIBED.lock().unwrap() = vec![44, 42, 45];
+    assert_eq!(count(), 3);
+    installed(44);
+    installed(45);
+    assert_eq!((count(), asks(44)), (3, 1), "looked up once");
+    SUBSCRIBED.lock().unwrap().clear();
+
+    // Subscribed by the game.
+    let sub = unsafe { u.f::<ById>("SubscribeItem")(u.obj.this, 46) };
+    assert_eq!(u32_at(&u.result(sub, 1313, 12).0, 0), 1);
+    installed(46);
+    let unsub = unsafe { u.f::<ById>("UnsubscribeItem")(u.obj.this, 46) };
+    u.result(unsub, 1315, 12);
+    assert_eq!(count(), 0);
 }
 
 type Meta = unsafe extern "C" fn(*mut c_void, u64, u32, *mut c_char, u32) -> bool;

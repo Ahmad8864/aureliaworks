@@ -3,7 +3,7 @@
 //! Queries, subscriptions, item state
 //! and downloads; fail closed.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -339,6 +339,21 @@ struct Cache {
     downloads: HashMap<u64, (HSteamPipe, Layout)>,
     /// Recent item states.
     states: HashMap<u64, (Instant, Option<UgcState>)>,
+    /// Subscribed items to download, in order.
+    waiting: VecDeque<Wanted>,
+    /// Item being checked or downloaded.
+    fetching: Option<u64>,
+    /// Missing subscriptions were looked up.
+    swept: bool,
+}
+
+/// One subscribed item to download.
+#[derive(Debug, Clone, Copy)]
+struct Wanted {
+    id: u64,
+    pipe: HSteamPipe,
+    user: HSteamUser,
+    layout: Layout,
 }
 
 static CACHE: LazyLock<Mutex<Cache>> = LazyLock::new(Mutex::default);
@@ -376,8 +391,110 @@ pub fn subscribed(pipe: HSteamPipe, user: HSteamUser) -> Vec<u64> {
     }
 }
 
+/// Downloads missing subscriptions, once per connection.
+pub fn fetch_missing(pipe: HSteamPipe, user: HSteamUser, ids: &[u64], layout: Layout) {
+    let Some(d) = ipc::current() else {
+        return;
+    };
+    if ids.is_empty() || std::mem::replace(&mut cache(&d).swept, true) {
+        return;
+    }
+    fetch(pipe, user, ids, layout);
+}
+
+/// Queues items; installed ones are skipped.
+fn fetch(pipe: HSteamPipe, user: HSteamUser, ids: &[u64], layout: Layout) {
+    let Some(d) = ipc::current() else {
+        return;
+    };
+    {
+        let mut c = cache(&d);
+        for &id in ids {
+            let known = c.fetching == Some(id)
+                || c.downloads.contains_key(&id)
+                || c.waiting.iter().any(|w| w.id == id);
+            if !known {
+                c.waiting.push_back(Wanted {
+                    id,
+                    pipe,
+                    user,
+                    layout,
+                });
+            }
+        }
+    }
+    fetch_next();
+}
+
+/// Starts the next queued item.
+fn fetch_next() {
+    let Some(d) = ipc::current() else {
+        return;
+    };
+    let next = {
+        let mut c = cache(&d);
+        if c.fetching.is_some() {
+            return;
+        }
+        let Some(next) = c.waiting.pop_front() else {
+            return;
+        };
+        c.fetching = Some(next.id);
+        next
+    };
+    let Wanted {
+        id,
+        pipe,
+        user,
+        layout,
+    } = next;
+    let checked = move |reply: ipc::Reply| {
+        let Some(state) = reply.as_ref().ok().and_then(|b| UgcState::parse(b)) else {
+            log::line(&format!("Workshop item {id} not checked: {reply:?}"));
+            if let Some(d) = ipc::current() {
+                let mut c = cache(&d);
+                c.fetching = None;
+                c.waiting.clear();
+            }
+            return;
+        };
+        if state.flags & ugc_flag::INSTALLED != 0 {
+            fetch_done(id);
+            return;
+        }
+        log::line(&format!("downloading subscribed Workshop item {id}"));
+        if !download(pipe, user, id, layout) {
+            fetch_done(id);
+        }
+    };
+    d.request_async(pipe, user, cmd::UGC_ITEM_STATE, &id.to_le_bytes(), checked);
+}
+
+/// Moves on when `id` was current.
+fn fetch_done(id: u64) {
+    let Some(d) = ipc::current() else {
+        return;
+    };
+    {
+        let mut c = cache(&d);
+        if c.fetching != Some(id) {
+            return;
+        }
+        c.fetching = None;
+    }
+    fetch_next();
+}
+
 /// Subscribe or unsubscribe call.
-pub fn set_subscribed(pipe: HSteamPipe, user: HSteamUser, id: u64, on: bool) -> SteamApiCall {
+///
+/// Subscribing also downloads, like Steam.
+pub fn set_subscribed(
+    pipe: HSteamPipe,
+    user: HSteamUser,
+    id: u64,
+    on: bool,
+    layout: Option<Layout>,
+) -> SteamApiCall {
     let (command, callback) = if on {
         (cmd::UGC_SUBSCRIBE, callback::SUBSCRIBED)
     } else {
@@ -389,6 +506,10 @@ pub fn set_subscribed(pipe: HSteamPipe, user: HSteamUser, id: u64, on: bool) -> 
                 let mut c = cache(&d);
                 c.subscribed = None;
                 c.states.remove(&id);
+                c.waiting.retain(|w| w.id != id);
+            }
+            if let Some(layout) = layout.filter(|_| on) {
+                fetch(pipe, user, &[id], layout);
             }
             eresult::OK
         } else {
@@ -439,7 +560,11 @@ pub fn item_state(pipe: HSteamPipe, user: HSteamUser, id: u64) -> u32 {
             flags |= item_state::DOWNLOADING;
         }
     }
-    if flags & item_state::DOWNLOADING == 0 && cache(&d).downloads.contains_key(&id) {
+    let pending = {
+        let c = cache(&d);
+        c.downloads.contains_key(&id) || c.waiting.iter().any(|w| w.id == id)
+    };
+    if flags & item_state::DOWNLOADING == 0 && pending {
         flags |= item_state::DOWNLOAD_PENDING;
     }
     flags
@@ -487,6 +612,8 @@ pub fn downloaded(app_id: u32, id: u64, result: i32) {
         let bytes = item_installed_bytes(app_id, id, layout.item_installed);
         st.post_callback(pipe, callback::ITEM_INSTALLED, &bytes);
     }
+    drop(st);
+    fetch_done(id);
 }
 
 /// `CreateItemResult_t` bytes.

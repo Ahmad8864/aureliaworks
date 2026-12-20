@@ -637,7 +637,9 @@ extern "C" fn user_vote(this: *mut Iface, id: u64) -> SteamApiCall {
 
 fn subscription(this: *mut Iface, id: u64, on: bool) -> SteamApiCall {
     let (pipe, user): (HSteamPipe, HSteamUser) = pipe_user(this);
-    workshop::set_subscribed(pipe, user, id, on)
+    // Games this old use UGC 002.
+    let layout = workshop::layout("STEAMUGC_INTERFACE_VERSION002");
+    workshop::set_subscribed(pipe, user, id, on, layout)
 }
 
 extern "C" fn subscribe(this: *mut Iface, id: u64) -> SteamApiCall {
