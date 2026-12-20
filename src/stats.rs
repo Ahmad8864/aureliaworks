@@ -250,7 +250,7 @@ fn reply_result(reply: &ipc::Reply) -> i32 {
     }
 }
 
-fn now() -> u32 {
+pub fn now() -> u32 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| u32::try_from(d.as_secs()).unwrap_or(u32::MAX))

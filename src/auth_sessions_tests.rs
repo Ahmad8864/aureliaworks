@@ -28,6 +28,7 @@ fn session(pipe: HSteamPipe, handle: u32, peer: u64) -> Session {
         handle,
         dlcs: vec![1001],
         owner: peer,
+        legacy: false,
     }
 }
 
@@ -117,7 +118,7 @@ fn duplicate_and_license_from_session() {
     let (pipe, user) = new_pipe();
     let obj = iface::object("SteamUser023", pipe, user).cast::<Iface>();
     let peer = PEER + 2;
-    sessions().insert(peer, session(pipe, 0, peer));
+    sessions().insert((false, peer), session(pipe, 0, peer));
     let ticket = [7u8; 64];
     assert_eq!(
         begin_auth_session(obj, ticket.as_ptr().cast(), 64, peer),
@@ -141,7 +142,7 @@ fn duplicate_and_license_from_session() {
 fn steam_rejection_ends_the_session() {
     let (pipe, _) = new_pipe();
     let peer = PEER + 3;
-    sessions().insert(peer, session(pipe, 8101, peer));
+    sessions().insert((false, peer), session(pipe, 8101, peer));
     // Unrelated handles are ignored.
     deliver(&[Push::TicketAuth(verdict(8199, peer, peer, 6))]);
     assert!(take_callback(pipe).is_none());
@@ -155,7 +156,7 @@ fn steam_rejection_ends_the_session() {
         take_callback(pipe),
         Some((VALIDATE_TICKET_RESPONSE, validate_response(&revoked)))
     );
-    assert!(!sessions().contains_key(&peer));
+    assert!(!sessions().contains_key(&(false, peer)));
 }
 
 #[test]
@@ -163,7 +164,7 @@ fn steam_owner_is_reported_once() {
     let (pipe, _) = new_pipe();
     let peer = PEER + 4;
     let lender = PEER + 40;
-    sessions().insert(peer, session(pipe, 8201, peer));
+    sessions().insert((false, peer), session(pipe, 8201, peer));
     let shared = verdict(8201, peer, lender, 0);
     deliver(&[Push::TicketAuth(shared), Push::TicketAuth(shared)]);
     assert_eq!(
@@ -171,8 +172,8 @@ fn steam_owner_is_reported_once() {
         Some((VALIDATE_TICKET_RESPONSE, validate_response(&shared)))
     );
     assert!(take_callback(pipe).is_none());
-    assert_eq!(sessions()[&peer].owner, lender);
-    sessions().remove(&peer);
+    assert_eq!(sessions()[&(false, peer)].owner, lender);
+    sessions().remove(&(false, peer));
 }
 
 #[test]

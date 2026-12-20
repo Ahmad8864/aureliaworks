@@ -140,6 +140,21 @@ Prices given only as Valve price points are known in US dollars alone. `Serializ
 
 `PingServer`, `PlayerDetails` and `ServerRules` query one server. The filters `gametagsand`, `gametagsnor`, `gamedataand`, `gamedatanor`, `notfull` and `hasplayers` are sent under the names Valve documents for its directory; favorites, history and friends lists ignore filters. `ServerFriends` always answers "failed", and `SteamMatchMakingServers001`, which has no request handles, stays a stub.
 
+## Game servers (`ISteamGameServer`, `ISteamGameServerStats`)
+
+`CreateLocalUser` gives a process its own game server pipe, next to the player's or without one. The server's Steam session lives in the daemon (IPC 217, pushes too), one per game connection, with the game's server token or anonymously. It ends when the game disconnects.
+
+| Part | Behaviour |
+| --- | --- |
+| Versions | `SteamGameServer002` to `015` and `SteamMasterServerUpdater001`; old account and password logons become anonymous ones |
+| Logon | `SteamServersConnected_t`, `SteamServerConnectFailure_t` or `SteamServersDisconnected_t`. Lost sessions are retried after 5 s, doubling up to 5 min; refused tokens are not |
+| Server list | Only after `SetAdvertiseServerActive` (or `EnableHeartbeats`, `SetActive`). Changes are sent at most once a second |
+| Queries | Info, players and rules, with Valve's challenge first. On the game's own socket through `HandleIncomingPacket` and `GetNextOutgoingPacket`, or on the query port given to `InitGameServer`, which fails when that port is taken |
+| Players | Tickets are checked by Steam in the server's session. The old `SendUserConnectAndAuthenticate` path posts `GSClientApprove_t` and `GSClientKick_t` |
+| Player stats | Read always; setting and storing need `--stats-writes on` |
+
+Still stubs: `RequestUserGroupStatus`, `GetServerReputation`, `AssociateWithClan`, `ComputeNewPlayerCompatibility`, `GetGameplayStats`, `UpdateUserAvgRateStat` and Steam2 logins. Networking interfaces taken from a server pipe use the player's identity, not the server's.
+
 ## Auth session tickets
 
 `ISteamUser::GetAuthSessionTicket`, `GetAuthTicketForWebApi` and `CancelAuthTicket` (every table version that has them) ask the daemon, which builds the ticket from a Steam game connect token and registers it with Steam's AuthList. The ticket is copied to the game and `GetAuthSessionTicketResponse_t` (163) or `GetTicketForWebApiResponse_t` (168) is queued with `k_EResultOK` only after Steam acknowledged it. Without a daemon, a session or a game connect token the handle is `k_HAuthTicketInvalid` and the callback carries a failure (`k_EResultNoConnection` or `k_EResultFail`); a ticket that does not fit the game's buffer is cancelled at the daemon. Steam's verdicts on a ticket (someone validated or rejected it) arrive as daemon pushes and are queued as `ValidateAuthTicketResponse_t` (143) on the pipe that created the ticket. `CancelAuthTicket` only cancels handles this game received.

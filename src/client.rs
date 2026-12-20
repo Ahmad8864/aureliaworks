@@ -15,6 +15,7 @@ extern "C" fn create_steam_pipe(_this: *mut Iface) -> HSteamPipe {
 
 extern "C" fn release_steam_pipe(_this: *mut Iface, pipe: HSteamPipe) -> bool {
     guard("BReleaseSteamPipe", false, || {
+        crate::game_server::released(pipe);
         let released = state().release_pipe(pipe);
         // Last pipe ends the launch.
         if released && state().pipe_count() == 0 {
@@ -44,6 +45,44 @@ extern "C" fn connect_to_global_user(_this: *mut Iface, pipe: HSteamPipe) -> HSt
         user
     })
 }
+
+/// Users a process may create itself.
+mod account_type {
+    pub const GAME_SERVER: i32 = 3;
+    pub const ANON_GAME_SERVER: i32 = 4;
+}
+
+/// How game servers get their pipe.
+extern "C" fn create_local_user(_this: *mut Iface, pipe: *mut HSteamPipe, kind: i32) -> HSteamUser {
+    guard("CreateLocalUser", 0, || {
+        if pipe.is_null() {
+            return 0;
+        }
+        if !matches!(
+            kind,
+            account_type::GAME_SERVER | account_type::ANON_GAME_SERVER
+        ) {
+            log::line(&format!("CreateLocalUser refused: account type {kind}"));
+            return 0;
+        }
+        if let Err(e) = ipc::ensure_connected() {
+            log::line(&format!("CreateLocalUser failed: {e}"));
+            return 0;
+        }
+        let mut st = state();
+        // SAFETY: checked; caller's pipe variable.
+        let given = unsafe { pipe.read_unaligned() };
+        if given != 0 {
+            return st.connect_server(given);
+        }
+        let created = st.create_pipe();
+        // SAFETY: as above.
+        unsafe { pipe.write_unaligned(created) };
+        st.connect_server(created)
+    })
+}
+
+extern "C" fn set_local_ip_binding(_this: *mut Iface, _ip: *const c_void, _port: u16) {}
 
 extern "C" fn release_user(_this: *mut Iface, pipe: HSteamPipe, user: HSteamUser) {
     guard("ReleaseUser", (), || state().release_user(pipe, user))
@@ -127,6 +166,8 @@ pub fn method(name: &str) -> Option<Slot> {
         "CreateSteamPipe" => create_steam_pipe as Slot,
         "BReleaseSteamPipe" => release_steam_pipe as Slot,
         "ConnectToGlobalUser" => connect_to_global_user as Slot,
+        "CreateLocalUser" => create_local_user as Slot,
+        "SetLocalIPBinding" => set_local_ip_binding as Slot,
         "ReleaseUser" => release_user as Slot,
         "GetISteamUtils" => get_isteam_utils as Slot,
         "GetISteamPS3OverlayRender" => return None,

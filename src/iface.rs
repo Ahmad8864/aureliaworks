@@ -112,6 +112,14 @@ fn implemented(version: &str, method: &str) -> Option<Slot> {
             .or_else(|| auth_tickets::method(version, method))
             .or_else(|| crate::account::method(method))
             .or_else(|| auth_sessions::method(method))
+    } else if version.starts_with("SteamGameServerStats") {
+        crate::game_server_stats::method(method)
+    } else if version.starts_with("SteamGameServer")
+        || version.starts_with("SteamMasterServerUpdater")
+    {
+        crate::game_server::method(version, method)
+            .or_else(|| auth_tickets::server_method(method))
+            .or_else(|| auth_sessions::method(method))
     } else if version.starts_with("STEAMAPPS_INTERFACE_VERSION") {
         apps::method(version, method)
     } else if version.starts_with("STEAMAPPTICKET_INTERFACE_VERSION") {

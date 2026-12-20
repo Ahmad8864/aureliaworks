@@ -24,6 +24,8 @@ struct Queued {
 #[derive(Default)]
 struct Pipe {
     users: Vec<HSteamUser>,
+    /// Hosts a game server, no user.
+    server: bool,
     queue: VecDeque<Queued>,
 }
 
@@ -104,6 +106,15 @@ impl State {
         user
     }
 
+    /// A game server's user.
+    pub fn connect_server(&mut self, pipe: HSteamPipe) -> HSteamUser {
+        let user = self.connect_user(pipe);
+        if let Some(entry) = self.pipes.get_mut(&pipe) {
+            entry.server = true;
+        }
+        user
+    }
+
     pub fn release_user(&mut self, pipe: HSteamPipe, user: HSteamUser) {
         if let Some(entry) = self.pipes.get_mut(&pipe) {
             entry.users.retain(|u| *u != user);
@@ -118,11 +129,13 @@ impl State {
     }
 
     /// Pipes with a connected user.
+    ///
+    /// Server pipes hear no user news.
     pub fn user_pipes(&self) -> Vec<HSteamPipe> {
         let mut pipes: Vec<HSteamPipe> = self
             .pipes
             .iter()
-            .filter(|(_, entry)| !entry.users.is_empty())
+            .filter(|(_, entry)| !entry.users.is_empty() && !entry.server)
             .map(|(pipe, _)| *pipe)
             .collect();
         pipes.sort_unstable();
@@ -287,6 +300,17 @@ mod tests {
         assert!(s.release_pipe(pipe));
         assert!(!s.release_pipe(pipe));
         assert_eq!(s.pipe_count(), 0);
+    }
+
+    #[test]
+    fn server_pipes_are_no_user_pipes() {
+        let mut s = State::default();
+        let (player, server) = (s.create_pipe(), s.create_pipe());
+        s.connect_user(player);
+        let user = s.connect_server(server);
+        assert!(s.has_user(server, user));
+        assert_eq!(s.user_pipes(), [player]);
+        assert_eq!(s.connect_server(server + 9), 0);
     }
 
     #[test]

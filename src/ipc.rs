@@ -1144,6 +1144,9 @@ fn read_loop(mut stream: Stream, shared: Arc<Shared>) {
             frame::PUSH if payload.first() == Some(&crate::session_link::PUSH_CONNECTION) => {
                 crate::session_link::on_push(&payload[1..]);
             }
+            frame::PUSH if payload.first() == Some(&crate::game_server::GAME_SERVER) => {
+                crate::game_server::on_push(&payload[1..]);
+            }
             frame::PUSH => {
                 if let Some(Push::UgcDownloaded { app_id, id, result }) = Push::parse(&payload) {
                     crate::workshop::downloaded(app_id, id, result);

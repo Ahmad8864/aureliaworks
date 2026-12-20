@@ -6,6 +6,7 @@ use std::sync::{LazyLock, Mutex, MutexGuard};
 
 use aureliaworks_abi::{HSteamPipe, HSteamUser, Slot};
 
+use crate::game_server;
 use crate::guard::guard;
 use crate::iface::{self, Iface, pipe_user};
 use crate::ipc::{self, AuthTicket, Error, Push, TicketAuth};
@@ -88,6 +89,9 @@ pub fn outcome(reply: &Result<AuthTicket, Error>, fits: impl Fn(usize) -> bool) 
 /// Cancel at the daemon, forget locally.
 fn drop_ticket(pipe: HSteamPipe, user: HSteamUser, handle: u32) -> bool {
     tickets().remove(&handle);
+    if game_server::is_server_ticket(handle) {
+        return game_server::cancel_ticket(pipe, user, handle);
+    }
     handle != INVALID_TICKET && ipc::cancel_auth_ticket(pipe, user, handle)
 }
 
@@ -106,7 +110,11 @@ unsafe fn session_ticket(this: *mut Iface, out: *mut c_void, max: c_int, written
         unsafe { *written = 0 };
     }
     let cap = usize::try_from(max).unwrap_or(0);
-    let reply = ipc::create_auth_ticket(pipe, user, None, false);
+    let reply = if game_server::is_server(this) {
+        game_server::create_ticket(pipe, user)
+    } else {
+        ipc::create_auth_ticket(pipe, user, None, false)
+    };
     note("GetAuthSessionTicket", &reply);
     let (handle, result) = outcome(&reply, |len| !out.is_null() && len <= cap);
     log::ticket(
@@ -291,6 +299,13 @@ pub fn deliver(pushes: &[Push]) {
         let data = validate_response(&verdict);
         state().post_callback(pipe, VALIDATE_TICKET_RESPONSE, &data);
     }
+}
+
+/// Slots a game server shares.
+pub fn server_method(name: &str) -> Option<Slot> {
+    matches!(name, "GetAuthSessionTicket" | "CancelAuthTicket")
+        .then(|| method("", name))
+        .flatten()
 }
 
 /// Implemented ticket slot by name.

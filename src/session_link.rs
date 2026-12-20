@@ -58,7 +58,8 @@ pub fn on_push(body: &[u8]) {
 
 /// The daemon itself went away.
 pub fn daemon_lost() {
-    guard("daemon lost", (), || announce(false))
+    guard("daemon lost", (), || announce(false));
+    crate::game_server::daemon_lost();
 }
 
 /// Tells a game it starts offline.
