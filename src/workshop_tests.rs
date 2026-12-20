@@ -252,17 +252,55 @@ fn publish_result_layouts() {
 fn update_payload_matches_daemon() {
     let update = ItemUpdate {
         id: 5,
-        title: Some("New title".into()),
+        title: Some("Hi".into()),
         tags: Some(vec!["Maps".into()]),
+        content: Some("/m".into()),
+        pairs: vec![("k".into(), "v".into())],
+        previews: vec![PreviewChange {
+            index: Some(3),
+            kind: None,
+            source: PreviewSource::Id("yt".into()),
+        }],
+        branch_max: Some("b".into()),
         ..ItemUpdate::default()
     };
     let mut expected = 5u64.to_le_bytes().to_vec();
-    expected.push(1 | 8);
-    expected.extend_from_slice(&[9, 0, 0, 0]);
-    expected.extend_from_slice(b"New title");
-    expected.extend_from_slice(&[0; 4 + 4]);
-    expected.extend_from_slice(&[1, 0, 0, 0, 4, 0, 0, 0, b'M', b'a', b'p', b's']);
+    // No language, then the title.
+    expected.extend_from_slice(&[0, 1, 2, 0, 0, 0, b'H', b'i']);
+    // Description, metadata, note, visibility.
+    expected.extend_from_slice(&[0; 4]);
+    expected.extend_from_slice(&[1, 1, 0, 0, 0, 4, 0, 0, 0, b'M', b'a', b'p', b's']);
+    // Admin tags, content, preview, clear.
+    expected.extend_from_slice(&[0, 1, 2, 0, 0, 0, b'/', b'm', 0, 0]);
+    expected.extend_from_slice(&[0; 4]);
+    expected.extend_from_slice(&[1, 0, 0, 0, 1, 0, 0, 0, b'k', 1, 0, 0, 0, b'v']);
+    expected.extend_from_slice(&[1, 0, 0, 0, 1, 3, 0, 0, 0, 0, 1, 2, 0, 0, 0, b'y', b't']);
+    // Three empty lists, then branches.
+    expected.extend_from_slice(&[0; 12]);
+    expected.extend_from_slice(&[0, 1, 1, 0, 0, 0, b'b']);
     assert_eq!(update.payload(), expected);
+}
+
+#[test]
+fn progress_reaches_submitted_updates_only() {
+    let mut push = 77_001u64.to_le_bytes().to_vec();
+    push.extend_from_slice(&3u32.to_le_bytes());
+    push.extend_from_slice(&5u64.to_le_bytes());
+    push.extend_from_slice(&9u64.to_le_bytes());
+    let open = |handle, status| {
+        let update = ItemUpdate {
+            id: 77_001,
+            progress: (status, 0, 0),
+            ..ItemUpdate::default()
+        };
+        updates().open.insert(handle, update);
+    };
+    open(9_001, update_status::PREPARING_CONFIG);
+    open(9_002, update_status::PREPARING_CONTENT);
+    on_progress(&push);
+    on_progress(&push[..10]);
+    assert_eq!(progress(9_001), (update_status::PREPARING_CONFIG, 0, 0));
+    assert_eq!(progress(9_002), (3, 5, 9));
 }
 
 #[test]
@@ -270,7 +308,7 @@ fn updates_need_a_daemon() {
     assert_eq!(start_update(42), INVALID_UPDATE);
     assert!(!edit_update(77, |_| {}));
     assert_eq!(progress(77), (update_status::INVALID, 0, 0));
-    assert_eq!(submit(1, 1, 77), 0);
+    assert_eq!(submit(1, 1, 77, None), 0);
 }
 
 #[test]

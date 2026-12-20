@@ -19,6 +19,8 @@ const DIE: u64 = 666;
 static SUBSCRIBED: Mutex<Vec<u64>> = Mutex::new(Vec::new());
 /// Item-state requests per item.
 static STATE_ASKS: Mutex<Vec<u64>> = Mutex::new(Vec::new());
+/// Publish request and progress push.
+const UGC_PUBLISH: u8 = 203;
 /// Update bodies the game sent.
 static UPDATES: Mutex<Vec<Vec<u8>>> = Mutex::new(Vec::new());
 /// User-list queries: account, list.
@@ -158,16 +160,24 @@ fn serve(mut stream: UnixStream) {
             }
             cmd::UGC_CREATE => {
                 let file_type = b.u32().unwrap();
-                respond(
-                    &mut stream,
-                    id,
-                    status::OK,
-                    &(900 + u64::from(file_type)).to_le_bytes(),
-                );
+                let mut out = (900 + u64::from(file_type)).to_le_bytes().to_vec();
+                out.push(1);
+                respond(&mut stream, id, status::OK, &out);
             }
-            cmd::UGC_UPDATE => {
+            UGC_PUBLISH => {
                 UPDATES.lock().unwrap().push(body.clone());
-                respond(&mut stream, id, status::OK, &[]);
+                let mut p = vec![UGC_PUBLISH];
+                p.extend_from_slice(&b.u64().unwrap().to_le_bytes());
+                p.extend_from_slice(&3u32.to_le_bytes());
+                p.extend_from_slice(&4u64.to_le_bytes());
+                p.extend_from_slice(&8u64.to_le_bytes());
+                ipc::write_frame(&mut stream, frame::PUSH, &p).unwrap();
+                // Time to see the progress.
+                std::thread::sleep(std::time::Duration::from_millis(300));
+                let mut out = 1i32.to_le_bytes().to_vec();
+                out.push(1);
+                out.extend_from_slice(&55u64.to_le_bytes());
+                respond(&mut stream, id, status::OK, &out);
             }
             _ => respond(&mut stream, id, status::UNSUPPORTED, &[]),
         }
@@ -573,7 +583,7 @@ fn extras(u: &Ugc, q: u64) {
     }
 }
 
-/// Create, edit, submit; refused uploads.
+/// Create, edit, submit, upload.
 fn publishing(u: &Ugc) {
     unsafe {
         let call = u.f::<CreateItem>("CreateItem")(u.obj.this, 480, 0);
@@ -581,6 +591,7 @@ fn publishing(u: &Ugc) {
         assert!(!failed);
         assert_eq!(u32_at(&bytes, 0), 1);
         assert_eq!(&bytes[4..12], &900u64.to_le_bytes());
+        assert_eq!(bytes[12], 1, "agreement needed");
 
         let handle = u.f::<StartUpdate>("StartItemUpdate")(u.obj.this, 480, 900);
         assert_ne!(handle, u64::MAX);
@@ -603,11 +614,12 @@ fn publishing(u: &Ugc) {
         let call = u.f::<Submit>("SubmitItemUpdate")(u.obj.this, handle, c"note".as_ptr());
         let (bytes, failed) = u.result(call, 3404, 16);
         assert_eq!((u32_at(&bytes, 0), failed), (1, false));
+        assert_eq!(bytes[4], 1, "agreement needed");
         assert_eq!(&bytes[8..16], &900u64.to_le_bytes());
         let sent = UPDATES.lock().unwrap().clone();
         assert_eq!(sent.len(), 1);
         let mut f = Fields::new(&sent[0]);
-        assert_eq!((f.u64(), f.u8()), (Some(900), Some(1 | 4 | 8)));
+        assert_eq!((f.u64(), f.u8(), f.u8()), (Some(900), Some(0), Some(1)));
         assert_eq!(f.blob(), Some(&b"Castle"[..]));
         assert_eq!(
             progress(u.obj.this, handle, &mut done, &mut total),
@@ -615,12 +627,38 @@ fn publishing(u: &Ugc) {
             "handle done"
         );
 
-        // Uploads fail without asking Steam.
+        // A real folder gets uploaded.
+        let folder = std::env::temp_dir();
+        let text = std::ffi::CString::new(folder.to_str().unwrap()).unwrap();
+        let handle = u.f::<StartUpdate>("StartItemUpdate")(u.obj.this, 480, 900);
+        assert!(u.f::<SetText>("SetItemContent")(
+            u.obj.this,
+            handle,
+            text.as_ptr()
+        ));
+        let call = u.f::<Submit>("SubmitItemUpdate")(u.obj.this, handle, std::ptr::null());
+        let mut seen = (0, 0, 0);
+        for _ in 0..100 {
+            let status = progress(u.obj.this, handle, &mut done, &mut total);
+            seen = (status, done, total);
+            if status == 3 || status == 0 {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert_eq!(seen, (3, 4, 8), "uploading");
+        let (bytes, _) = u.result(call, 3404, 16);
+        assert_eq!(u32_at(&bytes, 0), 1);
+        let sent = UPDATES.lock().unwrap().clone();
+        let path = folder.to_str().unwrap().as_bytes();
+        assert!(sent[1].windows(path.len()).any(|w| w == path));
+
+        // Missing folders fail locally.
         let handle = u.f::<StartUpdate>("StartItemUpdate")(u.obj.this, 480, 900);
         assert!(!u.f::<SetText>("SetItemContent")(
             u.obj.this,
             handle,
-            c"/tmp/mod".as_ptr()
+            c"/nonexistent/mod".as_ptr()
         ));
         assert!(u.f::<SetText>("SetItemTitle")(
             u.obj.this,
@@ -629,7 +667,7 @@ fn publishing(u: &Ugc) {
         ));
         let call = u.f::<Submit>("SubmitItemUpdate")(u.obj.this, handle, std::ptr::null());
         let (bytes, _) = u.result(call, 3404, 16);
-        assert_eq!(u32_at(&bytes, 0), 2);
-        assert_eq!(UPDATES.lock().unwrap().len(), 1, "nothing sent");
+        assert_eq!(u32_at(&bytes, 0), 9);
+        assert_eq!(UPDATES.lock().unwrap().len(), 2, "nothing sent");
     }
 }

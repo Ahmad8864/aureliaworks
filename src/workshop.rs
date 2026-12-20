@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use aureliaworks_abi::{HSteamPipe, HSteamUser, SteamApiCall};
 
-use crate::ipc::{self, Daemon, Error, UgcItem, UgcPage, UgcState, cmd, ugc_flag, ugc_update};
+use crate::ipc::{self, Daemon, Error, Fields, UgcItem, UgcPage, UgcState, cmd, ugc_flag};
 use crate::licensing::eresult;
 use crate::log;
 use crate::pack::{Packed, by_os};
@@ -34,8 +34,14 @@ const STATE_TTL: Duration = Duration::from_secs(2);
 pub mod update_status {
     pub const INVALID: u32 = 0;
     pub const PREPARING_CONFIG: u32 = 1;
+    pub const PREPARING_CONTENT: u32 = 2;
     pub const COMMITTING: u32 = 5;
 }
+
+/// `k_EResultFileNotFound`.
+pub const FILE_NOT_FOUND: i32 = 9;
+/// Publishes an item; pushed as progress.
+pub const UGC_PUBLISH: u8 = 203;
 
 /// Callback IDs.
 pub mod callback {
@@ -492,12 +498,16 @@ pub fn create_item(pipe: HSteamPipe, user: HSteamUser, file_type: u32) -> SteamA
             .ok()
             .and_then(|b| Some(u64::from_le_bytes(b.get(..8)?.try_into().ok()?)));
         match id {
-            Some(id) => create_item_bytes(eresult::OK, id, false).to_vec(),
+            Some(id) => {
+                // Older daemons send no flag.
+                let agreement = reply.as_ref().is_ok_and(|b| b.get(8) == Some(&1));
+                create_item_bytes(eresult::OK, id, agreement)
+            }
             None => {
                 if let Err(e) = reply {
                     log::line(&format!("CreateItem failed: {e}"));
                 }
-                create_item_bytes(reply_result(reply), 0, false).to_vec()
+                create_item_bytes(reply_result(reply), 0, false)
             }
         }
     };
@@ -511,47 +521,123 @@ pub fn create_item(pipe: HSteamPipe, user: HSteamUser, file_type: u32) -> SteamA
     )
 }
 
+/// Where an extra preview comes from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PreviewSource {
+    File(String),
+    Id(String),
+}
+
+/// One extra preview to set.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PreviewChange {
+    /// Existing one to replace.
+    pub index: Option<u32>,
+    pub kind: Option<u32>,
+    pub source: PreviewSource,
+}
+
 /// Changes a game collects.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ItemUpdate {
     pub id: u64,
+    /// `ELanguage` of title and text.
+    pub language: Option<u32>,
     pub title: Option<String>,
     pub description: Option<String>,
+    pub metadata: Option<String>,
+    pub note: Option<String>,
     pub visibility: Option<u32>,
     pub tags: Option<Vec<String>>,
-    /// First change we cannot make.
-    pub refused: Option<String>,
-    pub status: u32,
+    pub admin_tags: bool,
+    pub content: Option<String>,
+    pub preview: Option<String>,
+    pub clear_pairs: bool,
+    pub removed_pairs: Vec<String>,
+    pub pairs: Vec<(String, String)>,
+    pub previews: Vec<PreviewChange>,
+    pub removed_previews: Vec<u32>,
+    pub descriptors: Vec<u32>,
+    pub removed_descriptors: Vec<u32>,
+    pub branch_min: Option<String>,
+    pub branch_max: Option<String>,
+    /// A given file does not exist.
+    pub missing: bool,
+    /// Status, bytes done and total.
+    pub progress: (u32, u64, u64),
+}
+
+/// Builds a request body.
+#[derive(Default)]
+struct Body(Vec<u8>);
+
+impl Body {
+    fn flag(&mut self, on: bool) {
+        self.0.push(u8::from(on));
+    }
+
+    fn number(&mut self, value: u32) {
+        self.0.extend_from_slice(&value.to_le_bytes());
+    }
+
+    fn text(&mut self, value: &str) {
+        ipc::put_blob(&mut self.0, value.as_bytes());
+    }
+
+    /// Presence byte, then the value.
+    fn optional<T>(&mut self, value: Option<&T>, put: impl FnOnce(&mut Self, &T)) {
+        self.flag(value.is_some());
+        if let Some(value) = value {
+            put(self, value);
+        }
+    }
+
+    fn list<T>(&mut self, values: &[T], put: impl Fn(&mut Self, &T)) {
+        let count = u32::try_from(values.len()).unwrap_or(u32::MAX);
+        self.number(count);
+        for value in values.iter().take(count as usize) {
+            put(self, value);
+        }
+    }
 }
 
 impl ItemUpdate {
-    /// `UGC_UPDATE` request body.
+    /// `UGC_PUBLISH` request body.
     pub fn payload(&self) -> Vec<u8> {
-        let mut fields = 0;
-        let mut set = |on: bool, bit: u8| {
-            if on {
-                fields |= bit;
-            }
-        };
-        set(self.title.is_some(), ugc_update::TITLE);
-        set(self.description.is_some(), ugc_update::DESCRIPTION);
-        set(self.visibility.is_some(), ugc_update::VISIBILITY);
-        set(self.tags.is_some(), ugc_update::TAGS);
-        let mut out = self.id.to_le_bytes().to_vec();
-        out.push(fields);
-        ipc::put_blob(&mut out, self.title.as_deref().unwrap_or("").as_bytes());
-        ipc::put_blob(
-            &mut out,
-            self.description.as_deref().unwrap_or("").as_bytes(),
-        );
-        out.extend_from_slice(&self.visibility.unwrap_or(0).to_le_bytes());
-        let tags = self.tags.as_deref().unwrap_or(&[]);
-        let n = u32::try_from(tags.len()).unwrap_or(u32::MAX);
-        out.extend_from_slice(&n.to_le_bytes());
-        for tag in tags.iter().take(n as usize) {
-            ipc::put_blob(&mut out, tag.as_bytes());
+        let number = |b: &mut Body, v: &u32| b.number(*v);
+        let text = |b: &mut Body, v: &String| b.text(v);
+        let mut out = Body(self.id.to_le_bytes().to_vec());
+        out.optional(self.language.as_ref(), number);
+        for value in [&self.title, &self.description, &self.metadata, &self.note] {
+            out.optional(value.as_ref(), text);
         }
-        out
+        out.optional(self.visibility.as_ref(), number);
+        out.optional(self.tags.as_ref(), |b, tags| b.list(tags, text));
+        out.flag(self.admin_tags);
+        out.optional(self.content.as_ref(), text);
+        out.optional(self.preview.as_ref(), text);
+        out.flag(self.clear_pairs);
+        out.list(&self.removed_pairs, text);
+        out.list(&self.pairs, |b, (key, value)| {
+            b.text(key);
+            b.text(value);
+        });
+        out.list(&self.previews, |b, p| {
+            b.optional(p.index.as_ref(), number);
+            b.optional(p.kind.as_ref(), number);
+            let (id, value) = match &p.source {
+                PreviewSource::File(path) => (false, path),
+                PreviewSource::Id(id) => (true, id),
+            };
+            b.flag(id);
+            b.text(value);
+        });
+        out.list(&self.removed_previews, number);
+        out.list(&self.descriptors, number);
+        out.list(&self.removed_descriptors, number);
+        out.optional(self.branch_min.as_ref(), text);
+        out.optional(self.branch_max.as_ref(), text);
+        out.0
     }
 }
 
@@ -582,7 +668,7 @@ pub fn start_update(id: u64) -> u64 {
         handle,
         ItemUpdate {
             id,
-            status: update_status::PREPARING_CONFIG,
+            progress: (update_status::PREPARING_CONFIG, 0, 0),
             ..ItemUpdate::default()
         },
     );
@@ -600,60 +686,83 @@ pub fn edit_update(handle: u64, f: impl FnOnce(&mut ItemUpdate)) -> bool {
     }
 }
 
-/// Marks a change we cannot make.
-pub fn refuse(handle: u64, what: &str) -> bool {
-    log::once(
-        &format!("ugc:refuse:{what}"),
-        &format!("Workshop {what} is not supported; SubmitItemUpdate will fail"),
-    );
-    edit_update(handle, |u| {
-        u.refused.get_or_insert_with(|| what.to_string());
-    });
-    false
-}
-
 /// Status and byte counts.
 pub fn progress(handle: u64) -> (u32, u64, u64) {
-    let status = updates()
+    updates()
         .open
         .get(&handle)
-        .map_or(update_status::INVALID, |u| u.status);
-    (status, 0, 0)
+        .map_or((update_status::INVALID, 0, 0), |u| u.progress)
+}
+
+/// Daemon push: an upload moved on.
+pub fn on_progress(body: &[u8]) {
+    let mut f = Fields::new(body);
+    let (Some(id), Some(status), Some(done), Some(total)) = (f.u64(), f.u32(), f.u64(), f.u64())
+    else {
+        return;
+    };
+    for update in updates().open.values_mut().filter(|u| u.id == id) {
+        // Only submitted ones upload.
+        if update.progress.0 != update_status::PREPARING_CONFIG {
+            update.progress = (status, done, total);
+        }
+    }
+}
+
+/// Result and agreement flag.
+fn submit_outcome(reply: &ipc::Reply) -> (i32, bool) {
+    let Ok(body) = reply else {
+        return (reply_result(reply), false);
+    };
+    let mut f = Fields::new(body);
+    match (f.u32(), f.u8()) {
+        (Some(result), Some(agreement)) => (result.cast_signed(), agreement != 0),
+        _ => (eresult::FAIL, false),
+    }
 }
 
 /// Sends the update as call.
-pub fn submit(pipe: HSteamPipe, user: HSteamUser, handle: u64) -> SteamApiCall {
-    let Some(update) = updates().open.get(&handle).cloned() else {
-        return 0;
+pub fn submit(
+    pipe: HSteamPipe,
+    user: HSteamUser,
+    handle: u64,
+    note: Option<String>,
+) -> SteamApiCall {
+    let update = {
+        let mut all = updates();
+        let Some(update) = all.open.get_mut(&handle) else {
+            return 0;
+        };
+        update.note = note.filter(|n| !n.is_empty());
+        update.progress.0 = match update.content {
+            Some(_) => update_status::PREPARING_CONTENT,
+            None => update_status::COMMITTING,
+        };
+        update.clone()
     };
     let id = update.id;
-    if let Some(what) = &update.refused {
-        // Fail without asking Steam.
-        let call = state().start_call(pipe);
-        if call != 0 {
-            log::line(&format!("SubmitItemUpdate {id}: {what} unsupported"));
-            let bytes = submit_bytes(eresult::FAIL, false, id);
-            state().finish_call(call, callback::SUBMIT_UPDATE, &bytes, false);
-        }
+    if update.missing {
+        // Half an item helps nobody.
         updates().open.remove(&handle);
+        let call = state().start_call(pipe);
+        let bytes = submit_bytes(FILE_NOT_FOUND, false, id);
+        state().finish_call(call, callback::SUBMIT_UPDATE, &bytes, false);
         return call;
     }
-    edit_update(handle, |u| u.status = update_status::COMMITTING);
     let build = move |reply: &ipc::Reply| {
         updates().open.remove(&handle);
-        let result = match reply {
-            Ok(_) => eresult::OK,
-            Err(e) => {
-                log::line(&format!("SubmitItemUpdate {id} failed: {e}"));
-                reply_result(reply)
-            }
-        };
-        submit_bytes(result, false, id).to_vec()
+        let (result, agreement) = submit_outcome(reply);
+        match reply {
+            Ok(_) if result == eresult::OK => {}
+            Ok(_) => log::line(&format!("SubmitItemUpdate {id}: EResult {result}")),
+            Err(e) => log::line(&format!("SubmitItemUpdate {id} failed: {e}")),
+        }
+        submit_bytes(result, agreement, id)
     };
     ipc::api_call(
         pipe,
         user,
-        cmd::UGC_UPDATE,
+        UGC_PUBLISH,
         &update.payload(),
         callback::SUBMIT_UPDATE,
         build,

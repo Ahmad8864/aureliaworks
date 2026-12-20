@@ -93,7 +93,6 @@ pub mod cmd {
     pub const UGC_ITEM_STATE: u8 = 74;
     pub const UGC_DOWNLOAD: u8 = 75;
     pub const UGC_CREATE: u8 = 76;
-    pub const UGC_UPDATE: u8 = 77;
     /// Avatars; 90-94 reserved.
     pub const AVATAR: u8 = 90;
     /// Invites range is 95-99.
@@ -151,14 +150,6 @@ pub mod ugc_kind {
     pub const DETAILS: u8 = 2;
     pub const SUBSCRIBED: u8 = 3;
     pub const USER: u8 = 4;
-}
-
-/// `UGC_UPDATE` field bits.
-pub mod ugc_update {
-    pub const TITLE: u8 = 1;
-    pub const DESCRIPTION: u8 = 2;
-    pub const VISIBILITY: u8 = 4;
-    pub const TAGS: u8 = 8;
 }
 
 /// `UGC_ITEM_STATE` flag bits.
@@ -1143,6 +1134,9 @@ fn read_loop(mut stream: Stream, shared: Arc<Shared>) {
             }
             frame::PUSH if payload.first() == Some(&crate::session_link::PUSH_CONNECTION) => {
                 crate::session_link::on_push(&payload[1..]);
+            }
+            frame::PUSH if payload.first() == Some(&crate::workshop::UGC_PUBLISH) => {
+                crate::workshop::on_progress(&payload[1..]);
             }
             frame::PUSH if payload.first() == Some(&crate::game_server::GAME_SERVER) => {
                 crate::game_server::on_push(&payload[1..]);

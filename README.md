@@ -216,11 +216,13 @@ All `ISteamUGC` versions (001 to 021) answer through the daemon:
 - `GetItemState`, `GetItemInstallInfo` and `GetItemDownloadInfo` read Aurelia's `appworkshop_<appid>.acf` and the content folder; `NeedsUpdate` compares the installed manifest with Steam's. Answers are cached for 2 s per item (not while downloading), and subscribing or downloading drops the entry.
 - `DownloadItem` has the daemon download the item with Aurelia's Workshop installer; the daemon pushes the result and the game gets `DownloadItemResult_t` and, on success, `ItemInstalled_t`.
 
+- Publishing needs `aurelia config aureliaworks --workshop-publish on`. `CreateItem` makes a private item; `StartItemUpdate` up to `SubmitItemUpdate` send title, description, language, metadata, tags, visibility, change note, key-value tags, content folder, preview image, additional previews, content descriptors and game version ranges. The daemon builds and uploads the content; `GetItemUpdateProgress` follows it. A missing content folder or preview makes the submit fail with `k_EResultFileNotFound` and changes nothing. Symbolic links in a content folder are skipped.
+
 Struct sizes follow the interface version, because `SteamUGCQueryCompleted_t`, `SteamUGCDetails_t` and `ItemInstalled_t` grew over SDK releases. The layouts of 001 to 003, 011 and 019 are inferred from SDK header comments, not probed. Versions 002, 003 and 011 declare some methods with other parameters and get their own implementations.
 
 Votes, favorites, playtime tracking, item and app dependencies and `DeleteItem` go through typed daemon calls for the running game. `DeleteItem` needs `--workshop-publish on`. `BInitWorkshopForGameServer` stays a stub.
 
-Publishing is off by default and turned on with `aurelia config aureliaworks --workshop-publish on`. Then `CreateItem` creates an item with `PublishedFile.Publish` (`CreateItemResult_t`), and `StartItemUpdate` with `SetItemTitle`, `SetItemDescription`, `SetItemVisibility` and `SetItemTags` is sent by `SubmitItemUpdate` as `PublishedFile.Update` (`SubmitItemUpdateResult_t`). Content folders, preview images and videos, metadata, key-value tags and non-English text are not supported: those setters return false and the following `SubmitItemUpdate` fails without contacting Steam. With publishing off, both calls fail with `k_EResultFail`.
+With publishing off, `CreateItem` and `SubmitItemUpdate` fail with `k_EResultFail`.
 
 ## Game Coordinator
 

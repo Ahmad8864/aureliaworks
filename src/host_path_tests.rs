@@ -27,3 +27,16 @@ fn host_path_matches_the_target() {
         }
     );
 }
+
+#[test]
+fn drive_z_goes_back() {
+    assert_eq!(drive_z("Z:\\home\\u").as_deref(), Some("/home/u"));
+    assert_eq!(drive_z("\\\\?\\z:\\a").as_deref(), Some("/a"));
+    assert_eq!(drive_z("C:\\mods"), None);
+}
+
+#[cfg(not(windows))]
+#[test]
+fn unix_paths_pass_through() {
+    assert_eq!(unix_path("/a/b").as_deref(), Some("/a/b"));
+}

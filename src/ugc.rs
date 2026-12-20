@@ -11,7 +11,7 @@ use crate::licensing;
 use crate::log;
 use crate::workshop::{
     self, INVALID_QUERY, INVALID_UPDATE, LIST_FAVORITED, LIST_FOLLOWED, LIST_PUBLISHED,
-    LIST_SUBSCRIBED, Layout, Spec,
+    LIST_SUBSCRIBED, Layout, PreviewChange, PreviewSource, Spec,
 };
 
 /// Struct sizes for `this`.
@@ -324,15 +324,55 @@ extern "C" fn set_item_description(_this: *mut Iface, handle: u64, desc: *const 
     })
 }
 
+/// Steam's number for a language name.
+fn language_number(name: &str) -> Option<u32> {
+    const NAMES: &[&str] = &[
+        "english",
+        "german",
+        "french",
+        "italian",
+        "koreana",
+        "spanish",
+        "schinese",
+        "tchinese",
+        "russian",
+        "thai",
+        "japanese",
+        "portuguese",
+        "polish",
+        "danish",
+        "dutch",
+        "finnish",
+        "norwegian",
+        "swedish",
+        "hungarian",
+        "czech",
+        "romanian",
+        "turkish",
+        "brazilian",
+        "bulgarian",
+        "greek",
+        "arabic",
+        "ukrainian",
+        "latam",
+        "vietnamese",
+        "sc_schinese",
+        "indonesian",
+    ];
+    let at = NAMES.iter().position(|n| n.eq_ignore_ascii_case(name))?;
+    u32::try_from(at).ok()
+}
+
 extern "C" fn set_item_language(_this: *mut Iface, handle: u64, lang: *const c_char) -> bool {
     guard("SetItemUpdateLanguage", false, || {
         let lang = text(lang).unwrap_or_default();
-        // Only the default language.
-        if lang.is_empty() || lang.eq_ignore_ascii_case("english") {
-            workshop::edit_update(handle, |_| {})
-        } else {
-            workshop::refuse(handle, "localized title/description")
+        if lang.is_empty() {
+            return workshop::edit_update(handle, |u| u.language = None);
         }
+        let Some(number) = language_number(&lang) else {
+            return false;
+        };
+        workshop::edit_update(handle, |u| u.language = Some(number))
     })
 }
 
@@ -379,21 +419,207 @@ extern "C" fn set_item_tags(_this: *mut Iface, handle: u64, tags: *const StringA
     })
 }
 
-/// Changes needing uploads we lack.
-extern "C" fn refuse_change(_this: *mut Iface, handle: u64) -> bool {
-    guard("UGC upload setter", false, || {
-        workshop::refuse(handle, "content, preview or metadata change")
+/// Versions since 018 add a flag.
+extern "C" fn set_item_tags_admin(
+    this: *mut Iface,
+    handle: u64,
+    tags: *const StringArray,
+    admin: bool,
+) -> bool {
+    set_item_tags(this, handle, tags)
+        && guard("SetItemTags", false, || {
+            workshop::edit_update(handle, |u| u.admin_tags = admin)
+        })
+}
+
+extern "C" fn set_item_metadata(_this: *mut Iface, handle: u64, data: *const c_char) -> bool {
+    guard("SetItemMetadata", false, || {
+        let Some(data) = text(data) else {
+            return false;
+        };
+        workshop::edit_update(handle, |u| u.metadata = Some(data))
+    })
+}
+
+/// Existing path as the daemon sees it.
+///
+/// Missing ones fail the submit.
+fn existing(handle: u64, path: *const c_char, folder: bool) -> Option<String> {
+    let found = find(path, folder);
+    if found.is_none() {
+        workshop::edit_update(handle, |u| u.missing = true);
+    }
+    found
+}
+
+fn find(path: *const c_char, folder: bool) -> Option<String> {
+    let path = std::path::absolute(text(path).filter(|p| !p.is_empty())?).ok()?;
+    let fits = if folder {
+        path.is_dir()
+    } else {
+        path.is_file()
+    };
+    if !fits {
+        log::line(&format!("Workshop update: {} not found", path.display()));
+        return None;
+    }
+    crate::host_path::unix_path(path.to_str()?)
+}
+
+extern "C" fn set_item_content(_this: *mut Iface, handle: u64, folder: *const c_char) -> bool {
+    guard("SetItemContent", false, || {
+        let Some(folder) = existing(handle, folder, true) else {
+            return false;
+        };
+        workshop::edit_update(handle, |u| u.content = Some(folder))
+    })
+}
+
+extern "C" fn set_item_preview(_this: *mut Iface, handle: u64, file: *const c_char) -> bool {
+    guard("SetItemPreview", false, || {
+        let Some(file) = existing(handle, file, false) else {
+            return false;
+        };
+        workshop::edit_update(handle, |u| u.preview = Some(file))
+    })
+}
+
+extern "C" fn add_pair(
+    _this: *mut Iface,
+    handle: u64,
+    key: *const c_char,
+    value: *const c_char,
+) -> bool {
+    guard("AddItemKeyValueTag", false, || {
+        let (Some(key), Some(value)) = (text(key), text(value)) else {
+            return false;
+        };
+        workshop::edit_update(handle, |u| u.pairs.push((key, value)))
+    })
+}
+
+extern "C" fn remove_pairs(_this: *mut Iface, handle: u64, key: *const c_char) -> bool {
+    guard("RemoveItemKeyValueTags", false, || {
+        let Some(key) = text(key) else {
+            return false;
+        };
+        workshop::edit_update(handle, |u| u.removed_pairs.push(key))
+    })
+}
+
+extern "C" fn clear_pairs(_this: *mut Iface, handle: u64) -> bool {
+    guard("RemoveAllItemKeyValueTags", false, || {
+        workshop::edit_update(handle, |u| u.clear_pairs = true)
+    })
+}
+
+/// `k_EItemPreviewType_YouTubeVideo`.
+const PREVIEW_VIDEO: u32 = 1;
+
+fn change_preview(handle: u64, index: Option<u32>, kind: Option<u32>, from: PreviewSource) -> bool {
+    let change = PreviewChange {
+        index,
+        kind,
+        source: from,
+    };
+    workshop::edit_update(handle, |u| u.previews.push(change))
+}
+
+extern "C" fn add_preview_file(
+    _this: *mut Iface,
+    handle: u64,
+    file: *const c_char,
+    kind: u32,
+) -> bool {
+    guard("AddItemPreviewFile", false, || {
+        existing(handle, file, false)
+            .is_some_and(|f| change_preview(handle, None, Some(kind), PreviewSource::File(f)))
+    })
+}
+
+extern "C" fn add_preview_video(_this: *mut Iface, handle: u64, video: *const c_char) -> bool {
+    guard("AddItemPreviewVideo", false, || {
+        text(video).is_some_and(|v| {
+            change_preview(handle, None, Some(PREVIEW_VIDEO), PreviewSource::Id(v))
+        })
+    })
+}
+
+extern "C" fn update_preview_file(
+    _this: *mut Iface,
+    handle: u64,
+    index: u32,
+    file: *const c_char,
+) -> bool {
+    guard("UpdateItemPreviewFile", false, || {
+        existing(handle, file, false)
+            .is_some_and(|f| change_preview(handle, Some(index), None, PreviewSource::File(f)))
+    })
+}
+
+extern "C" fn update_preview_video(
+    _this: *mut Iface,
+    handle: u64,
+    index: u32,
+    video: *const c_char,
+) -> bool {
+    guard("UpdateItemPreviewVideo", false, || {
+        text(video).is_some_and(|v| {
+            let source = PreviewSource::Id(v);
+            change_preview(handle, Some(index), Some(PREVIEW_VIDEO), source)
+        })
+    })
+}
+
+extern "C" fn remove_preview(_this: *mut Iface, handle: u64, index: u32) -> bool {
+    guard("RemoveItemPreview", false, || {
+        workshop::edit_update(handle, |u| u.removed_previews.push(index))
+    })
+}
+
+extern "C" fn add_descriptor(_this: *mut Iface, handle: u64, id: u32) -> bool {
+    guard("AddContentDescriptor", false, || {
+        workshop::edit_update(handle, |u| u.descriptors.push(id))
+    })
+}
+
+extern "C" fn remove_descriptor(_this: *mut Iface, handle: u64, id: u32) -> bool {
+    guard("RemoveContentDescriptor", false, || {
+        workshop::edit_update(handle, |u| u.removed_descriptors.push(id))
+    })
+}
+
+extern "C" fn set_game_versions(
+    _this: *mut Iface,
+    handle: u64,
+    min: *const c_char,
+    max: *const c_char,
+) -> bool {
+    guard("SetRequiredGameVersions", false, || {
+        let (min, max) = (text(min), text(max));
+        workshop::edit_update(handle, |u| {
+            // Only counts with new content.
+            u.branch_min = Some(min.unwrap_or_default());
+            u.branch_max = Some(max.unwrap_or_default());
+        })
+    })
+}
+
+/// We never use the legacy upload.
+extern "C" fn allow_legacy(_this: *mut Iface, handle: u64, _allow: bool) -> bool {
+    guard("SetAllowLegacyUpload", false, || {
+        workshop::edit_update(handle, |_| {})
     })
 }
 
 extern "C" fn submit_item_update(
     this: *mut Iface,
     handle: u64,
-    _note: *const c_char,
+    note: *const c_char,
 ) -> SteamApiCall {
     guard("SubmitItemUpdate", 0, || {
         let (pipe, user) = pipe_user(this);
-        workshop::submit(pipe, user, handle)
+        workshop::submit(pipe, user, handle, text(note))
     })
 }
 
@@ -580,18 +806,23 @@ pub fn method(version: &str, name: &str) -> Option<Slot> {
         "SetItemDescription" => set_item_description as Slot,
         "SetItemUpdateLanguage" => set_item_language as Slot,
         "SetItemVisibility" => set_item_visibility as Slot,
+        "SetItemTags" if number >= 18 => set_item_tags_admin as Slot,
         "SetItemTags" => set_item_tags as Slot,
-        "SetItemMetadata"
-        | "SetItemContent"
-        | "SetItemPreview"
-        | "AddItemKeyValueTag"
-        | "RemoveItemKeyValueTags"
-        | "AddItemPreviewFile"
-        | "AddItemPreviewVideo"
-        | "UpdateItemPreviewFile"
-        | "UpdateItemPreviewVideo"
-        | "RemoveItemPreview"
-        | "SetAllowLegacyUpload" => refuse_change as Slot,
+        "SetItemMetadata" => set_item_metadata as Slot,
+        "SetItemContent" => set_item_content as Slot,
+        "SetItemPreview" => set_item_preview as Slot,
+        "AddItemKeyValueTag" => add_pair as Slot,
+        "RemoveItemKeyValueTags" => remove_pairs as Slot,
+        "RemoveAllItemKeyValueTags" => clear_pairs as Slot,
+        "AddItemPreviewFile" => add_preview_file as Slot,
+        "AddItemPreviewVideo" => add_preview_video as Slot,
+        "UpdateItemPreviewFile" => update_preview_file as Slot,
+        "UpdateItemPreviewVideo" => update_preview_video as Slot,
+        "RemoveItemPreview" => remove_preview as Slot,
+        "AddContentDescriptor" => add_descriptor as Slot,
+        "RemoveContentDescriptor" => remove_descriptor as Slot,
+        "SetRequiredGameVersions" => set_game_versions as Slot,
+        "SetAllowLegacyUpload" => allow_legacy as Slot,
         "SubmitItemUpdate" => submit_item_update as Slot,
         "GetItemUpdateProgress" => item_update_progress as Slot,
         "CreateQueryUserUGCRequest" => create_user_query as Slot,
