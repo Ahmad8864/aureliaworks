@@ -345,7 +345,12 @@ fn get_voice_into(packet: &Out, pcm: &Out, rate: u32) -> i32 {
         pcm: pcm.room().map(|r| (r, clamp_rate(rate))),
     };
     if room.packet.is_none() && room.pcm.is_none() {
-        return result::BUFFER_TOO_SMALL;
+        let (result, ..) = available(rate);
+        return if result == result::OK {
+            result::BUFFER_TOO_SMALL
+        } else {
+            result
+        };
     }
     match voice(licensing::steam_id(), &room) {
         Ok((bytes, samples)) => {

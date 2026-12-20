@@ -11,7 +11,7 @@ probe=target/release/aureliaworks-probe
 $probe run ~/.steam/sdk64/steamclient.so valve.txt 480
 ```
 
-Steam shows you as playing that app while the probe runs. Then quit Steam, start the Aurelia daemon, and compare:
+Steam shows you as playing that app while the probe runs. Some zeroed calls crash Valve's client (90 of 2411 on 2026-12-20); its crash handler may then upload reports to Valve. Then quit Steam, start the Aurelia daemon, and compare:
 
 ```sh
 $probe run target/release/libsteamclient.so stand-in.txt 480

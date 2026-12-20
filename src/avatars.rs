@@ -120,6 +120,9 @@ pub fn avatar(pipe: HSteamPipe, user: HSteamUser, steam_id: u64, size: u8) -> i3
     let Some(daemon) = ipc::current() else {
         return 0;
     };
+    if steam_id == 0 {
+        return 0;
+    }
     let key = Key::Avatar(steam_id, size);
     let conn = conn_of(&daemon);
     if let Some(known) = lookup(&key, conn, LOADING) {

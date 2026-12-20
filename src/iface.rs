@@ -429,7 +429,8 @@ mod tests {
             assert!(!obj.is_null(), "{version}");
             let table = vtable_of(obj);
             for (i, name) in names.iter().enumerate() {
-                if return_kind(version, name) != Ret::Str {
+                // Valve returns NULL: no nickname.
+                if return_kind(version, name) != Ret::Str || *name == "GetPlayerNickname" {
                     continue;
                 }
                 // SAFETY: extra zero args are ignored.

@@ -266,6 +266,11 @@ fn request_presence(pipe: HSteamPipe, user: HSteamUser, id: u64) {
     });
 }
 
+/// NULL means "no nickname" to games.
+extern "C" fn player_nickname(_this: *mut Iface, _id: u64) -> *const c_char {
+    std::ptr::null()
+}
+
 extern "C" fn small_avatar(this: *mut Iface, id: u64) -> c_int {
     guard("GetSmallFriendAvatar", 0, || {
         let (pipe, user) = pipe_user(this);
@@ -613,6 +618,7 @@ pub fn method(version: &str, name: &str) -> Option<Slot> {
         "ActivateGameOverlayToStore" => activate_game_overlay_to_store as Slot,
         "ActivateGameOverlayInviteDialog" => activate_invite_dialog as Slot,
         "ActivateGameOverlayInviteDialogConnectString" => activate_connect_dialog as Slot,
+        "GetPlayerNickname" => player_nickname as Slot,
         "GetSmallFriendAvatar" => small_avatar as Slot,
         "GetMediumFriendAvatar" => medium_avatar as Slot,
         "GetLargeFriendAvatar" => large_avatar as Slot,

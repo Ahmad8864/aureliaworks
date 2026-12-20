@@ -286,23 +286,8 @@ impl Session {
             };
             let steam_user = session.object("SteamUser021");
             if !steam_user.is_null() {
-                let id: Hidden = entry(steam_user, index("SteamUser021", "GetSteamID")?);
-                let mut out = [0u8; 64];
-                id(
-                    out.as_mut_ptr(),
-                    steam_user,
-                    0,
-                    0,
-                    0,
-                    0,
-                    0,
-                    0,
-                    0,
-                    0,
-                    0.0,
-                    0.0,
-                );
-                session.me = u64::from_le_bytes(out[..8].try_into().map_err(|_| "id")?);
+                let id: Plain<u64> = entry(steam_user, index("SteamUser021", "GetSteamID")?);
+                session.me = id(steam_user, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0.0, 0.0);
             }
             Ok(session)
         }
@@ -397,10 +382,8 @@ impl Session {
                     format!("{:?}", unsafe { CStr::from_ptr(found) })
                 }
             }
-            Kind::SteamId => {
-                let bytes = hidden(8);
-                self.number(bytes.iter().rev().fold(0, |n, b| n << 8 | u64::from(*b)))
-            }
+            // Eight bytes fit a register.
+            Kind::SteamId => self.number(call!(u64)),
             Kind::Ip => format!("{:?}", hidden(20)),
         };
         if varies {

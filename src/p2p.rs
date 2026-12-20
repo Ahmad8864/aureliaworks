@@ -256,8 +256,16 @@ mod imp {
     }
 }
 
+/// Valve's answer, whatever the socket.
+extern "C" fn max_packet_size(_this: *mut crate::iface::Iface, _socket: u32) -> i32 {
+    1200
+}
+
 /// P2P methods; stubs without GNS.
 pub fn method(version: &str, name: &str) -> Option<Slot> {
+    if name == "GetMaxPacketSize" {
+        return Some(max_packet_size as Slot);
+    }
     #[cfg(gns)]
     return imp::method(version, name);
     #[cfg(not(gns))]

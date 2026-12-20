@@ -19,6 +19,10 @@ extern "C" fn get_steam_id(_this: *mut Iface) -> SteamIdRet {
     })
 }
 
+extern "C" fn get_hsteam_user(this: *mut Iface) -> i32 {
+    guard("GetHSteamUser", 0, || pipe_user(this).1)
+}
+
 extern "C" fn logged_on(this: *mut Iface) -> bool {
     guard("BLoggedOn", false, || {
         let (pipe, user) = pipe_user(this);
@@ -91,6 +95,7 @@ extern "C" fn get_encrypted_app_ticket(
 pub fn method(name: &str) -> Option<Slot> {
     let slot = match name {
         "GetSteamID" => sret_slot!(get_steam_id, SteamIdRet),
+        "GetHSteamUser" => get_hsteam_user as Slot,
         "BLoggedOn" => logged_on as Slot,
         "RequestEncryptedAppTicket" => request_encrypted_app_ticket as Slot,
         "GetEncryptedAppTicket" => get_encrypted_app_ticket as Slot,
