@@ -23,13 +23,20 @@ fn store(writable: bool) -> Store {
 fn names_stay_inside_the_folder() {
     assert_eq!(normalize("save.dat").as_deref(), Some("save.dat"));
     assert_eq!(normalize(" a\\b.sav ").as_deref(), Some("a/b.sav"));
+    assert_eq!(
+        normalize("./win64_save/data000.bin").as_deref(),
+        Some("win64_save/data000.bin")
+    );
+    assert_eq!(normalize("a/./b").as_deref(), Some("a/b"));
     for bad in [
         "",
         "/etc/passwd",
         "../x",
         "a/../b",
         "a//b",
-        "./a",
+        ".",
+        "./",
+        "./../x",
         "a\0b",
         "x.aurelia-tmp",
     ] {

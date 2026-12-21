@@ -48,8 +48,10 @@ pub fn normalize(name: &str) -> Option<String> {
     if name.ends_with(TEMP_SUFFIX) {
         return None;
     }
-    let bad = |part: &str| part.is_empty() || part == "." || part == "..";
-    (!name.split('/').any(bad)).then_some(name)
+    // Steam reads "." as current folder.
+    let parts: Vec<&str> = name.split('/').filter(|part| *part != ".").collect();
+    let bad = |part: &&str| part.is_empty() || *part == "..";
+    (!parts.is_empty() && !parts.iter().any(bad)).then(|| parts.join("/"))
 }
 
 /// File access below one folder.
