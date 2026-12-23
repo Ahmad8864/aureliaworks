@@ -377,13 +377,20 @@ pub fn store(pipe: HSteamPipe, user: HSteamUser) -> bool {
         if stats.storing {
             return false;
         }
-        let Some(own) = stats.own.as_ref().filter(|o| o.snap.writes) else {
+        let Some(own) = stats.own.as_ref() else {
+            log::once(
+                "stats:not-loaded",
+                "StoreStats refused: stats are not loaded yet",
+            );
+            return false;
+        };
+        if !own.snap.writes {
             log::once(
                 "stats:no-writes",
                 "StoreStats refused: stats writes are off",
             );
             return false;
-        };
+        }
         let pending = (own.snap.crc, own.changes());
         stats.storing = true;
         pending

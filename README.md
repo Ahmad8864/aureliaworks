@@ -171,7 +171,7 @@ Offline, `RequestCurrentStats` answers with the last stats the daemon saw for th
 
 ## Stats and achievements
 
-`ISteamUserStats` versions 003 to 013 read the user's stats, achievements and achievement names from Steam through the daemon (`ClientGetUserStats` with the game's schema). `RequestCurrentStats` posts `UserStatsReceived_t`; version 013, which has no `RequestCurrentStats`, fetches when the game gets the interface. `RequestUserStats` reads another user's stats as an API call. `GetStat` checks the stat type like Steam does.
+`ISteamUserStats` versions 003 to 013 read the user's stats, achievements and achievement names from Steam through the daemon (`ClientGetUserStats` with the game's schema). They load when the game gets the interface, because some games never call `RequestCurrentStats`; both post `UserStatsReceived_t`. `RequestUserStats` reads another user's stats as an API call. `GetStat` checks the stat type like Steam does.
 
 Writes (`SetStat`, `SetAchievement`, `ClearAchievement`, `StoreStats`) work by default. With `aurelia config aureliaworks --stats-writes off` they return false and nothing is sent, which can make games unstable. `StoreStats` sends the changed stats and achievement masks with `ClientStoreUserStats2`, then posts `UserStatsStored_t` and one `UserAchievementStored_t` per new unlock. Values Steam rejects are reverted. `ResetAllStats` always returns false so a game can't wipe the account. `IndicateAchievementProgress` posts `UserAchievementStored_t` with the progress for a locked achievement; nothing is sent to Steam.
 

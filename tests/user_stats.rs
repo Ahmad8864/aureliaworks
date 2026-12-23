@@ -238,10 +238,10 @@ fn stats_reads_writes_and_daemon_down() {
 
     // Writes on.
     let s = open_stats(&lib, &client, pipe, "STEAMUSERSTATS_INTERFACE_VERSION012");
-    assert_eq!(s.get_i32("Kills"), None, "not received yet");
+    assert_eq!(s.wait(1101), received(480, 1, SID), "loads by itself");
+    assert_eq!(s.get_i32("Kills"), Some(5));
     assert!(s.plain("RequestCurrentStats"));
     assert_eq!(s.wait(1101), received(480, 1, SID));
-    assert_eq!(s.get_i32("Kills"), Some(5));
     assert_eq!(s.get_f32("Feet"), Some(1.5));
     assert_eq!(s.get_i32("Feet"), None, "wrong type");
     assert_eq!(s.achievement("ACH_A"), Some((false, 0)));
@@ -293,7 +293,7 @@ fn stats_reads_writes_and_daemon_down() {
     assert_eq!(kills, 77);
     assert!(!unsafe { user_stat(s.obj.this, 42, c("Kills").as_ptr(), &mut kills) });
 
-    // Version 013 fetches by itself.
+    // Version 013 has no RequestCurrentStats.
     let user13 = {
         let v = c("STEAMUSERSTATS_INTERFACE_VERSION013");
         let get = client.slot::<GetIface>("GetISteamUserStats");

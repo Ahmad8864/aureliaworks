@@ -637,10 +637,11 @@ pub fn method(version: &str, name: &str) -> Option<Slot> {
     Some(slot)
 }
 
-/// New interface without `RequestCurrentStats`.
+/// Loads stats up front, like Valve's client.
+///
+/// Some games never call `RequestCurrentStats`.
 pub fn on_created(version: &str, pipe: i32, user: i32) {
-    let fetches_itself = slots(version).is_some_and(|s| !s.contains(&"RequestCurrentStats"));
-    if fetches_itself && user != 0 {
+    if slots(version).is_some() && user != 0 {
         stats::request_current(pipe, user);
     }
 }
