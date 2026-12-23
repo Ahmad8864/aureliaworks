@@ -11,7 +11,8 @@ pub type Stream = std::os::unix::net::UnixStream;
 
 /// Our effective uid.
 fn own_uid() -> Option<u32> {
-    std::fs::metadata("/proc/self").ok().map(|m| m.uid())
+    // SAFETY: no preconditions, never fails.
+    Some(unsafe { libc::geteuid() })
 }
 
 impl Daemon {

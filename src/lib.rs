@@ -36,6 +36,8 @@ mod leaderboards;
 mod licensing;
 mod lobbies;
 pub mod log;
+#[cfg(target_os = "macos")]
+mod mac_ipc;
 mod matchmaking;
 mod microphone;
 mod microtxn;
@@ -60,6 +62,7 @@ mod stats;
 mod stubs;
 mod timeline;
 mod timing;
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 mod trace;
 mod ugc;
 mod ugc_social;

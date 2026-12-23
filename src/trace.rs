@@ -10,7 +10,7 @@ use std::mem::ManuallyDrop;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{LazyLock, RwLock};
 
-use aureliaworks_abi::{Ret, Slot, return_kind};
+use aureliaworks_abi::{Ret, Slot};
 
 use crate::log;
 
@@ -64,7 +64,15 @@ fn logged(n: u64) -> bool {
     n <= FIRST || n.is_multiple_of(EVERY)
 }
 
+/// The slot itself: no macOS thunks yet.
+#[cfg(target_os = "macos")]
+pub fn wrap(_: &'static str, _: usize, _: &'static str, original: Slot) -> Slot {
+    log::once("trace:macos", "trace: not available on macOS");
+    original
+}
+
 /// Thunk for a slot; itself if full.
+#[cfg(not(target_os = "macos"))]
 pub fn wrap(version: &'static str, slot: usize, method: &'static str, original: Slot) -> Slot {
     let mut records = RECORDS.write().unwrap_or_else(|e| e.into_inner());
     let index = records.len();
@@ -80,7 +88,7 @@ pub fn wrap(version: &'static str, slot: usize, method: &'static str, original: 
         version,
         method,
         slot,
-        ret: return_kind(version, method),
+        ret: aureliaworks_abi::return_kind(version, method),
         calls: AtomicU64::new(0),
     })));
     entry(index)
@@ -155,7 +163,7 @@ fn entry(index: usize) -> Slot {
 
 // Entry N loads N, jumps common.
 // Common swaps the return address.
-#[cfg(all(target_arch = "x86_64", not(windows)))]
+#[cfg(all(target_arch = "x86_64", not(any(windows, target_os = "macos"))))]
 std::arch::global_asm!(
     ".pushsection .text.aurelia_trace,\"ax\",@progbits",
     ".globl aureliaworks_trace_table",
@@ -377,6 +385,7 @@ mod tests {
         SteamIdRet([v as u8; 8])
     }
 
+    #[cfg(not(target_os = "macos"))]
     #[test]
     fn thunk_keeps_arguments_and_result() {
         let slot = wrap("SteamUser023", 900, "BLoggedOn", many as Slot);
